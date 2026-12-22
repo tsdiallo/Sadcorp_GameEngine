@@ -16,3 +16,4 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No ver
 ### Fixed
 
 - With the `midi` and `couvert` lighting, trees in the sky photo no longer turn into tall green streaks
+- On phones, the speed and lap time no longer cover the camera buttons

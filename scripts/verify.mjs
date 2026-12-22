@@ -177,7 +177,20 @@ const readCar = (page) =>
 
 /** Contrôle que les éléments d'interface visibles tiennent à l'écran sans se recouvrir. */
 async function assertTidyHud(page) {
-  const boxes = await page.evaluate(() => {
+  await assertNoOverlap(page, false);
+  const count = await assertNoOverlap(page, true);
+  await page.evaluate(() => document.querySelector('#app').style.removeProperty('letter-spacing'));
+  return count;
+}
+
+/** `strained` : police large et chrono de tour affiché, le pire cas chez un joueur. */
+async function assertNoOverlap(page, strained) {
+  const boxes = await page.evaluate((isStrained) => {
+    const status = document.querySelector('.status');
+    if (isStrained) {
+      document.querySelector('#app').style.letterSpacing = '0.07em';
+      if (status) status.textContent = '188 km/h · vue poursuite · tour 128,8 s';
+    }
     const selector =
       '#app output, .status, .help, .hud button, [data-engine-debug], [data-engine-autoplay], [data-engine-clip], [data-engine-stick], [data-engine-action]';
     return [...document.querySelectorAll(selector)]
@@ -186,7 +199,7 @@ async function assertTidyHud(page) {
         const { left, top, right, bottom } = element.getBoundingClientRect();
         return { name: (element.textContent.trim() || element.className || 'joystick').slice(0, 24), left, top, right, bottom };
       });
-  });
+  }, strained);
   const { width, height } = page.viewportSize();
   for (const [i, a] of boxes.entries()) {
     assert(a.left >= 0 && a.top >= 0 && a.right <= width && a.bottom <= height, `« ${a.name} » dépasse de l'écran`);
@@ -300,7 +313,7 @@ try {
       await page.goto(`${url}?auto=1`);
       // Le joueur appuie partout : le pilote doit l'ignorer.
       await page.keyboard.down('ArrowLeft');
-      const summary = await readAutoplay(page);
+      const summary = await readAutoplay(page, patient(90_000));
       autoplays[name] = summary;
       const shot = await page.screenshot({ path: capture(`-auto-${name}`) });
       assert(summary.consoleErrors === 0, `${summary.consoleErrors} erreur(s) comptée(s) par le jeu`);

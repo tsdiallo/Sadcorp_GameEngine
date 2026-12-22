@@ -29,7 +29,12 @@ const STYLE = `
   .help { left: 50%; bottom: 12px; translate: -50%; padding: 4px 12px; white-space: nowrap; }
   .help-touch { display: none; }
   @media (max-width: 900px) { .help { width: min(340px, 100vw - 48px); box-sizing: border-box; white-space: normal; text-align: center; } }
-  @media (max-width: 480px) { .hud .clip { grid-row: 2; grid-column: 4; } }
+  @media (max-width: 560px) {
+    .hud .clip { grid-row: 2; grid-column: 4; }
+    /* Entre les boutons et les compteurs de débogage : avec le chrono, la ligne est plus large que la place à gauche des boutons. */
+    .status { top: calc(53px + env(safe-area-inset-top)); padding: 1px 8px; font-size: 12px; line-height: 1.3;
+      box-sizing: border-box; max-width: calc(100vw - 72px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
   @media (hover: none) and (pointer: coarse) {
     .help { bottom: calc(160px + env(safe-area-inset-bottom)); width: auto; white-space: nowrap; animation: fade 1s 10s forwards; }
     .help-keys { display: none; }
