@@ -24,35 +24,6 @@
     "topdown": { "distance": 34, "pitch": 58, "fov": 42, "followHz": 2.5 },
     "chase": { "distance": 6.6, "pitch": 11, "fov": 60, "followHz": 4 }
   },
-  "atmosphere": {
-    "sunElevation": 11,
-    "sunAzimuth": 58,
-    "sunColor": "#ffa860",
-    "sunIntensity": 11,
-    "skyIntensity": 0.9,
-    "environmentIntensity": 1,
-    "dust": 1.8,
-    "visibility": 230,
-    "hazeHeight": 45,
-    "groundColor": "#9a6a45"
-  },
-  "terrain": {
-    "seed": 7,
-    "size": 440,
-    "segments": 180,
-    "amplitude": 9,
-    "scale": 70,
-    "maxSlope": 34,
-    "rockSlope": 24,
-    "edgeHeight": 18,
-    "grassColor": "#a58a48",
-    "earthColor": "#9a6646",
-    "rockColor": "#8f7762"
-  },
-  "vegetation": {
-    "density": 0.85,
-    "wind": 0.5
-  },
   "image": {
     "exposure": 0.85,
     "toneMapping": "aces",

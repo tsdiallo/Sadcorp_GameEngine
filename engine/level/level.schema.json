@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tsdiallo/Sadcorp_GameEngine/engine/level/level.schema.json",
+  "title": "Niveau Sadcorp GameEngine",
+  "description": "Format level.json, version 1. Longueurs en mètres, angles en degrés, Y vers le haut. Une hauteur se compte toujours depuis le sol à cet endroit : changer de relief ne laisse rien flotter. Trois règles s'ajoutent à ce schéma : pas deux « id » identiques dans une même liste, un chemin fermé a au moins 3 points, et « mass » exige un collider.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "terrain", "vegetation", "lighting", "spawn", "objects", "triggers"],
+  "properties": {
+    "$schema": { "type": "string", "description": "Chemin de ce schéma, pour la complétion dans l'éditeur de code." },
+    "version": { "const": 1, "description": "Version du format." },
+    "name": { "type": "string", "minLength": 1, "description": "Nom du niveau." },
+    "terrain": {
+      "type": "object",
+      "description": "Relief généré. Le préréglage fixe tout ; chaque autre réglage présent le remplace.",
+      "additionalProperties": false,
+      "required": ["preset", "seed"],
+      "properties": {
+        "preset": {
+          "enum": ["steppe", "plaine", "collines", "canyon"],
+          "description": "Préréglage de relief et de couleurs."
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999,
+          "description": "Graine : même graine, même relief et mêmes plantes."
+        },
+        "size": { "type": "number", "minimum": 400, "maximum": 1000, "description": "Côté du carré." },
+        "segments": { "type": "integer", "minimum": 32, "maximum": 400, "description": "Mailles par côté." },
+        "amplitude": { "type": "number", "minimum": 0, "maximum": 40, "description": "Hauteur des collines." },
+        "scale": { "type": "number", "minimum": 15, "maximum": 300, "description": "Largeur d'une colline." },
+        "maxSlope": { "type": "number", "minimum": 5, "maximum": 60, "description": "Pente maximale." },
+        "rockSlope": { "type": "number", "minimum": 5, "maximum": 60, "description": "Pente où la roche remplace l'herbe." },
+        "edgeHeight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "description": "Hauteur du bord relevé qui ferme l'horizon."
+        },
+        "grassColor": { "$ref": "#/$defs/color" },
+        "earthColor": { "$ref": "#/$defs/color" },
+        "rockColor": { "$ref": "#/$defs/color" }
+      }
+    },
+    "path": {
+      "type": "object",
+      "description": "Chemin gardé praticable : relief adouci, terre battue, aucune plante.",
+      "additionalProperties": false,
+      "required": ["points", "halfWidth", "closed"],
+      "properties": {
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 200,
+          "description": "Points de passage [x, z], reliés par une courbe lisse.",
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/coordinate" } }
+        },
+        "halfWidth": { "type": "number", "minimum": 0.5, "maximum": 20, "description": "Demi-largeur." },
+        "closed": { "type": "boolean", "description": "true : circuit ; false : route avec un début et une fin." }
+      }
+    },
+    "vegetation": {
+      "type": "object",
+      "description": "Plantes. Les zones remplacent la densité générale.",
+      "additionalProperties": false,
+      "required": ["density"],
+      "properties": {
+        "density": { "type": "number", "minimum": 0, "maximum": 1, "description": "Densité générale : 0 = aucune plante." },
+        "wind": { "type": "number", "minimum": 0, "maximum": 3, "description": "Force du vent. Par défaut 0,5." },
+        "zones": {
+          "type": "array",
+          "description": "Zones circulaires. La dernière de la liste gagne.",
+          "items": {
+            "type": "object",
+            "description": "Zone de végétation.",
+            "additionalProperties": false,
+            "required": ["id", "position", "radius", "density"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "position": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "$ref": "#/$defs/coordinate" },
+                "description": "Centre [x, z]."
+              },
+              "radius": { "type": "number", "minimum": 1, "maximum": 300, "description": "Rayon." },
+              "density": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3,
+                "description": "0 = clairière, 1 = pleine densité, 3 = fourré."
+              }
+            }
+          }
+        }
+      }
+    },
+    "lighting": {
+      "type": "object",
+      "description": "Soleil, ciel et brume. Le préréglage fixe tout ; chaque autre réglage présent le remplace.",
+      "additionalProperties": false,
+      "required": ["preset"],
+      "properties": {
+        "preset": { "enum": ["soleil-rasant", "midi", "couvert", "crepuscule"], "description": "Préréglage d'éclairage." },
+        "hdri": {
+          "type": "string",
+          "pattern": "^\\./.+\\.hdr$",
+          "description": "Photo du ciel (./hdri/….hdr), depuis le dossier du niveau. Sans elle, le ciel est calculé."
+        },
+        "sunElevation": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Hauteur du soleil au-dessus de l'horizon."
+        },
+        "sunAzimuth": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Direction du soleil : 0 = +Z, 90 = +X."
+        },
+        "sunColor": { "$ref": "#/$defs/color" },
+        "sunIntensity": { "type": "number", "minimum": 0, "maximum": 20, "description": "Force de la lumière directe." },
+        "skyIntensity": { "type": "number", "minimum": 0, "maximum": 10, "description": "Luminosité du ciel et de la brume." },
+        "environmentIntensity": { "type": "number", "minimum": 0, "maximum": 10, "description": "Lumière d'ambiance et reflets." },
+        "dust": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Poussière dans l'air : halo autour du soleil."
+        },
+        "visibility": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 5000,
+          "description": "Distance où la brume masque environ 63 % du décor."
+        },
+        "hazeHeight": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Épaisseur de la brume." },
+        "groundColor": { "$ref": "#/$defs/color", "description": "Teinte renvoyée par le sol dans les ombres." }
+      }
+    },
+    "spawn": {
+      "type": "object",
+      "description": "Départ du joueur.",
+      "additionalProperties": false,
+      "required": ["position"],
+      "properties": {
+        "position": { "$ref": "#/$defs/position" },
+        "heading": { "$ref": "#/$defs/angle", "description": "Direction du regard : 0 = +Z, 90 = +X." }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "description": "Modèles .glb posés dans le niveau.",
+      "items": {
+        "type": "object",
+        "description": "Un modèle .glb.",
+        "additionalProperties": false,
+        "required": ["id", "asset", "position"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "asset": {
+            "type": "string",
+            "pattern": "^\\./.+\\.glb$",
+            "description": "Fichier (./assets/….glb), depuis le dossier du niveau."
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Étiquette libre, lue par le jeu : « caisse », « ennemi »…"
+          },
+          "position": { "$ref": "#/$defs/position" },
+          "rotation": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "$ref": "#/$defs/angle" },
+            "description": "Rotation [x, y, z], appliquée dans cet ordre. Par défaut aucune."
+          },
+          "scale": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number", "minimum": 0.01, "maximum": 100 },
+            "description": "Échelle [x, y, z]. Par défaut 1."
+          },
+          "collider": {
+            "enum": ["auto", "box", "capsule", "none"],
+            "description": "Volume solide. « none » : purement visuel. Par défaut « auto », selon la forme."
+          },
+          "mass": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 100000,
+            "description": "En kg. Présente : objet mobile, soumis à la gravité. Absente : décor fixe."
+          }
+        }
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "description": "Zones invisibles : le jeu est prévenu quand un corps y entre ou en sort.",
+      "items": {
+        "type": "object",
+        "description": "Zone de déclenchement.",
+        "additionalProperties": false,
+        "required": ["id", "shape", "position", "size"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "tag": { "type": "string", "minLength": 1, "description": "Étiquette libre, lue par le jeu." },
+          "shape": { "enum": ["box", "cylinder"], "description": "« cylinder » : cylindre vertical inscrit dans la boîte." },
+          "position": { "$ref": "#/$defs/position", "description": "Centre de la base : [x, hauteur au-dessus du sol, z]." },
+          "heading": { "$ref": "#/$defs/angle", "description": "Rotation autour de la verticale. Par défaut 0." },
+          "size": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number", "minimum": 0.1, "maximum": 1000 },
+            "description": "[largeur, hauteur, profondeur]."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Nom unique dans sa liste : minuscules, chiffres et tirets."
+    },
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Couleur « #rrggbb »." },
+    "coordinate": { "type": "number", "minimum": -500, "maximum": 500 },
+    "angle": { "type": "number", "minimum": -360, "maximum": 360, "description": "En degrés." },
+    "position": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/coordinate" },
+      "description": "[x, hauteur au-dessus du sol, z]."
+    }
+  }
+}

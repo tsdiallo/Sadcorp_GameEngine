@@ -53,18 +53,28 @@ export type {
   VehicleTuning,
   VehicleWheel,
 } from './physics/vehicle.ts';
+export { EMPTY_LEVEL, formatLevel, LEVEL_VERSION, LevelError, parseLevel } from './level/format.ts';
+export type { LevelData, LevelObjectData, LevelPathData, LevelTriggerData, Vec2, Vec3, VegetationZoneData } from './level/format.ts';
+export { lightingSettings, terrainSettings } from './level/level.ts';
+export type { Level, LevelObject, LevelSpawn, TriggerEvent } from './level/level.ts';
+export { readLevel, watchLevel } from './level/load-level.ts';
+export type { LoadLevelOptions } from './level/load-level.ts';
+export { LIGHTING_PRESETS, TERRAIN_PRESETS } from './level/presets.ts';
+export type { LightingPreset, TerrainPreset } from './level/presets.ts';
 export { createNoise, createRandom } from './world/random.ts';
 export type { Noise } from './world/random.ts';
 export { createTerrainGeometry, splitTerrain } from './world/terrain/geometry.ts';
 export type { TerrainShape } from './world/terrain/geometry.ts';
 export type { GroundSample, TerrainPath } from './world/terrain/heightmap.ts';
+export { createPath } from './world/terrain/path.ts';
+export type { Path, PathOptions, PathPoint } from './world/terrain/path.ts';
 export { TERRAIN_DEFAULTS } from './world/terrain/terrain.ts';
 export type { Terrain, TerrainSettings } from './world/terrain/terrain.ts';
 export type { Clearing, Habitat } from './world/vegetation/placement.ts';
 export { createSteppePlants } from './world/vegetation/plants.ts';
 export type { PlantSpecies } from './world/vegetation/plants.ts';
 export { VEGETATION_DEFAULTS } from './world/vegetation/vegetation.ts';
-export type { Vegetation, VegetationOptions, VegetationSettings } from './world/vegetation/vegetation.ts';
+export type { Vegetation, VegetationOptions, VegetationSettings, VegetationZone } from './world/vegetation/vegetation.ts';
 export { ATMOSPHERE_LOW_SUN } from './render/atmosphere.ts';
 export type { Atmosphere, AtmosphereSettings } from './render/atmosphere.ts';
 export { POST_PROCESS_DEFAULTS } from './render/post-process.ts';
@@ -75,6 +85,9 @@ export type { SurfaceOptions } from './render/surface-material.ts';
 export type { SurfaceKind } from './render/surface-maps.ts';
 export { Puffs } from './render/puffs.ts';
 export type { Puff, PuffsOptions } from './render/puffs.ts';
+/** Souris et poignées d'édition, pour les outils. Un jeu qui ne les importe pas ne les embarque pas. */
+export { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+export { TransformControls } from 'three/addons/controls/TransformControls.js';
 export { registerServiceWorker } from './pwa/register.ts';
 
 /** Three.js (build WebGPU), réexporté pour que tous les jeux partagent la version du moteur. */

@@ -1,3 +1,6 @@
+import type { LevelData } from '../level/format.ts';
+import type { Level } from '../level/level.ts';
+import { loadLevel, type LoadLevelOptions } from '../level/load-level.ts';
 import { Terrain, type TerrainOptions } from '../world/terrain/terrain.ts';
 import { Vegetation, type VegetationOptions } from '../world/vegetation/vegetation.ts';
 import { ClipRecorder, type ClipRecorderOptions } from '../capture/clip-recorder.ts';
@@ -52,6 +55,12 @@ export interface GameContext {
   createTerrain(options?: TerrainOptions): Terrain;
   /** Plantes instanciées sur un terrain, dosées selon le palier GPU. */
   createVegetation(terrain: Terrain, options: VegetationOptions): Vegetation;
+  /**
+   * Charge un `level.json` : ciel, terrain, végétation, objets et leurs colliders, zones de déclenchement.
+   * Remplace `createAtmosphere`, `createTerrain` et `createVegetation`. Appeler `createPhysics` avant pour
+   * choisir la gravité. Avec `npm run dev`, chaque enregistrement du fichier s'applique en direct.
+   */
+  loadLevel(source: string | LevelData, options?: LoadLevelOptions): Promise<Level>;
   /** Enregistrement vidéo du rendu, avec indicateur « REC ». */
   createClipRecorder(options?: ClipRecorderOptions): ClipRecorder;
   /**
@@ -62,7 +71,7 @@ export interface GameContext {
 }
 
 /**
- * Ordre d'un pas : commandes, `update` du jeu, physique, caméra.
+ * Ordre d'un pas : commandes, `update` du jeu, physique, zones de déclenchement, caméra.
  * Ordre d'une image : objets physiques, caméra, `render` du jeu, puis affichage.
  */
 export interface Game {
@@ -105,6 +114,9 @@ export interface Engine {
   readonly quality: QualitySettings;
   readonly gpu: GpuProfile;
   readonly stats: EngineStats;
+  /** Suspend la simulation et l'affichage : la dernière image reste à l'écran, le GPU est au repos. */
+  pause(): void;
+  resume(): void;
   /** Arrête la boucle et libère le GPU. */
   dispose(): Promise<void>;
 }
@@ -194,6 +206,9 @@ async function run(
   let postProcess: PostProcess | null = null;
   let terrain: Terrain | null = null;
   let vegetation: Vegetation | null = null;
+  let level: Level | null = null;
+  let isLevelRequested = false;
+  let stopWatchingLevel = () => {};
   let recorder: ClipRecorder | null = null;
   let autoplay: Autoplay<string> | null = null;
   const once = (existing: unknown, name: string) => {
@@ -206,6 +221,7 @@ async function run(
     resizeObserver.disconnect();
     void renderer.setAnimationLoop(null);
     abort.abort();
+    stopWatchingLevel();
     audio.dispose();
   };
 
@@ -286,6 +302,14 @@ async function run(
       scene.add(vegetation.object);
       return vegetation;
     },
+    async loadLevel(source, levelOptions = {}) {
+      once(isLevelRequested, 'loadLevel');
+      isLevelRequested = true;
+      const loaded = await loadLevel(context, async () => physics ?? context.createPhysics(), source, levelOptions);
+      if (stopped) loaded.stop();
+      else stopWatchingLevel = loaded.stop;
+      return (level = loaded.level);
+    },
     createClipRecorder(clipOptions = {}) {
       once(recorder, 'createClipRecorder');
       recorder = new ClipRecorder(renderer.domElement, audio, clipOptions, abort.signal);
@@ -318,6 +342,7 @@ async function run(
     input?.state.step(dt);
     game.update(dt);
     physics?.step();
+    level?.step();
     rig?.step(dt);
     autoplay?.afterStep({ steps: loop.steps, frozenSteps, droppedMs: loop.droppedMs, ...drawStats });
   });
@@ -329,7 +354,7 @@ async function run(
   resize();
   resizeObserver.observe(container);
 
-  await renderer.setAnimationLoop((nowMs: number) => {
+  const drawFrame = (nowMs: number) => {
     if (stopped) return;
     try {
       // Un rendu émulé n'a rien à y gagner ; un clip garde sa taille du début à la fin.
@@ -356,7 +381,8 @@ async function run(
       device.destroy();
       showCrash(container, error);
     }
-  });
+  };
+  await renderer.setAnimationLoop(drawFrame);
 
   return {
     quality,
@@ -364,9 +390,16 @@ async function run(
     get stats() {
       return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs, frozenSteps, resolution: resolution.scale, ...drawStats };
     },
+    pause() {
+      if (!stopped) void renderer.setAnimationLoop(null);
+    },
+    resume() {
+      if (!stopped) void renderer.setAnimationLoop(drawFrame);
+    },
     async dispose() {
       if (stopped) return;
       stop();
+      level?.dispose();
       postProcess?.dispose();
       vegetation?.dispose();
       terrain?.dispose();

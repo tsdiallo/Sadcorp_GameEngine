@@ -10,6 +10,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFi
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { AUTOPLAY_SCREENS, readAutoplay } from './autoplay.mjs';
@@ -27,6 +28,8 @@ const DESKTOP = { width: 1280, height: 800 };
 const PHONE = AUTOPLAY_SCREENS.mobile;
 /** Sans GPU, seule une petite image tient les 100 ms par image au-delà desquels le moteur ralentit le temps. */
 const TINY = { width: 120, height: 68 };
+/** Allers-retours entre l'éditeur et le jeu : une fuite se voit dès le deuxième. */
+const TEST_CYCLES = 3;
 const SMALL = { width: 480, height: 270 };
 
 /** Ouvre une page dans un profil neuf et échoue à la moindre erreur console, page ou réseau. */
@@ -234,6 +237,8 @@ async function assertAllDifferent(page, images, minRatio, label) {
 mkdirSync(OUT, { recursive: true });
 // Dans le dépôt, pour que Vite y trouve node_modules.
 const GAME_COPY = mkdtempSync(join(ROOT, 'artifacts', 'game-copy-'));
+/** L'éditeur a sa propre copie : son scénario réécrit level.json pendant que d'autres le lisent. */
+const EDITED_COPY = mkdtempSync(join(ROOT, 'artifacts', 'game-copy-'));
 const captures = [];
 const capture = (suffix) => {
   const path = join(OUT, `${GAME}${suffix}.png`);
@@ -243,6 +248,7 @@ const capture = (suffix) => {
 
 const server = await preview({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'warn' });
 let studioServer;
+let editorServer;
 let serverClosed = false;
 const closeServer = async () => {
   if (serverClosed) return;
@@ -252,9 +258,11 @@ const closeServer = async () => {
 
 try {
   const url = server.resolvedUrls.local[0];
-  // Copie jetable : tester le rechargement à chaud ne doit jamais modifier le vrai config.json.
+  // Copie jetable : tester le rechargement à chaud ne doit jamais modifier les vrais réglages.
   cpSync(join(ROOT, 'games', GAME), GAME_COPY, { recursive: true });
+  cpSync(join(ROOT, 'games', GAME), EDITED_COPY, { recursive: true });
   studioServer = await startStudioServer(GAME_COPY);
+  editorServer = await startStudioServer(EDITED_COPY);
 
   await scenario('Jeu avec WebGPU', { viewport: TINY }, async (page) => {
     await openGame(page, url);
@@ -660,7 +668,8 @@ try {
 
     // Choc : la simulation se fige pendant que l'image continue de trembler.
     const shock = await page.evaluate(async () => {
-      const { vehicle, crates } = window.__SANDBOX__;
+      const { vehicle, level } = window.__SANDBOX__;
+      const crates = level.tagged('caisse').map(({ body }) => body);
       const crate = crates[0].position;
       const frozenBefore = window.__ENGINE__.stats.frozenSteps;
       vehicle.body.teleport({ x: crate.x, y: crate.y + 0.05, z: crate.z - 6 });
@@ -782,29 +791,38 @@ try {
     ];
   });
 
-  const hotReload = () => scenario('config.json modifié en direct', {}, async (page) => {
+  const hotReload = () => scenario('config.json et level.json modifiés en direct', {}, async (page) => {
     await openGame(page, studioServer.gameUrl, '&quality=low');
     await page.evaluate(() => {
       window.__samepage = true;
     });
     const file = join(GAME_COPY, 'config.json');
     const original = readFileSync(file, 'utf8');
-    const save = (change) => {
-      const next = JSON.parse(original);
+    const levelFile = join(GAME_COPY, 'public', 'level.json');
+    const originalLevel = readFileSync(levelFile, 'utf8');
+    const saver = (path, text) => (change) => {
+      const next = JSON.parse(text);
       change(next);
-      writeFileSync(file, JSON.stringify(next, null, 2));
+      writeFileSync(path, JSON.stringify(next, null, 2));
     };
+    const [save, saveLevel] = [saver(file, original), saver(levelFile, originalLevel)];
     const problem = page.locator('[data-engine-config-error]');
     const before = await page.screenshot();
 
     const started = Date.now();
     save((next) => {
       next.physics.gravity = -3;
-      next.atmosphere.sunElevation = 60;
-      next.atmosphere.sunAzimuth = 200;
       next.camera.chase.distance = 14;
     });
-    await page.waitForFunction(() => window.__SANDBOX__.physics.gravity === -3, null, { timeout: 10_000 });
+    saveLevel((next) => {
+      next.lighting.sunElevation = 60;
+      next.lighting.sunAzimuth = 200;
+    });
+    await page.waitForFunction(
+      () => window.__SANDBOX__.physics.gravity === -3 && window.__SANDBOX__.level.data.lighting.sunElevation === 60,
+      null,
+      { timeout: 10_000 },
+    );
     const delay = Date.now() - started;
     await waitSteps(page, 90);
     await assertAllDifferent(page, [before, await page.screenshot({ path: capture('-config') })], 0.2, 'configurations');
@@ -815,6 +833,10 @@ try {
     await problem.filter({ hasText: 'physics.gravity : nombre attendu' }).waitFor({ timeout: 5000 });
     writeFileSync(file, '{ "physics": ');
     await problem.filter({ hasText: 'JSON illisible' }).waitFor({ timeout: 5000 });
+    saveLevel((next) => {
+      next.objects[2].position[1] = 'haut';
+    });
+    await problem.filter({ hasText: 'objects[2].position[1] : nombre attendu' }).waitFor({ timeout: 5000 });
     const kept = await page.evaluate(() => window.__SANDBOX__.physics.gravity);
     assert(kept === -3, `Une erreur de saisie a changé la gravité : ${kept}`);
 
@@ -827,7 +849,7 @@ try {
         return { instances, version: terrain.version, relief: terrain.height(-20, 5), x, z, above: y - terrain.height(x, z) };
       });
     const planted = await readWorld();
-    save((next) => {
+    saveLevel((next) => {
       next.vegetation.density = 0.2;
     });
     await page.waitForFunction((full) => window.__ENGINE__.stats.instances < full * 0.5, planted.instances, { timeout: 10_000 });
@@ -836,7 +858,7 @@ try {
     assert(sparse.instances > 0, 'Plus aucune plante à densité 0,2');
 
     // Graine : nouveau relief, collider compris, et voiture reposée au départ.
-    save((next) => {
+    saveLevel((next) => {
       next.terrain.seed = 4242;
     });
     await page.waitForFunction((version) => window.__SANDBOX__.terrain.version === version + 1, sparse.version, { timeout: 10_000 });
@@ -848,7 +870,12 @@ try {
     await page.screenshot({ path: capture('-graine') });
 
     writeFileSync(file, original);
-    await page.waitForFunction(() => window.__SANDBOX__.physics.gravity === -14, null, { timeout: 10_000 });
+    writeFileSync(levelFile, originalLevel);
+    await page.waitForFunction(
+      () => window.__SANDBOX__.physics.gravity === -14 && window.__SANDBOX__.level.data.terrain.seed === 7,
+      null,
+      { timeout: 10_000 },
+    );
     assert((await problem.count()) === 0, "Le message d'erreur reste affiché après correction");
     assert(await page.evaluate(() => window.__samepage === true), 'La page a été rechargée');
     return [
@@ -856,6 +883,198 @@ try {
       `densité : ${planted.instances} puis ${sparse.instances} plantes, relief intact`,
       `graine : nouveau relief, ${reseeded.instances} plantes, voiture posée au départ`,
       'erreurs de saisie signalées, dernières valeurs valides conservées',
+    ];
+  });
+
+  /** Relief, lumière et objets d'un niveau chargé, lus à l'identique dans l'éditeur et dans le jeu. */
+  const readLevelState = (page, from) =>
+    page.evaluate((name) => {
+      const { level } = name === 'editor' ? window.__EDITOR__.stage : window.__SANDBOX__;
+      if (level.physics) level.reset(); // Les caisses ont pu se tasser : on compare les places de départ.
+      const { terrain, atmosphere: { sun, sunDirection } } = level;
+      const heights = [];
+      for (let x = -200; x <= 200; x += 12.5) for (let z = -200; z <= 200; z += 12.5) heights.push(terrain.height(x, z));
+      return {
+        heights,
+        sun: [...sunDirection.toArray(), sun.color.getHexString(), sun.intensity],
+        objects: level.objects.map(({ id, object }) => {
+          object.updateMatrixWorld(true);
+          return [id, ...object.matrixWorld.elements];
+        }),
+        triggers: level.data.triggers,
+        vegetation: level.data.vegetation,
+      };
+    }, from);
+
+  const openEditor = async (page, gameUrl) => {
+    await page.goto(`${gameUrl}editor.html?quality=low&debug`);
+    await page.waitForFunction(() => window.__EDITOR__ !== undefined, null, { timeout: 45_000 }).catch(async () => {
+      throw new Error(`Éditeur indisponible : ${await page.locator('body').innerText()}`);
+    });
+  };
+  const waitFrames = (page, count) =>
+    page.evaluate(async (total) => {
+      for (let i = 0; i < total; i += 1) await new Promise(requestAnimationFrame);
+    }, count);
+
+  const EDITOR_SCREEN = { width: 1280, height: 760 };
+  // Petite fenêtre pour manipuler, grande pour les captures : sans GPU, chaque image coûte sa surface.
+  const editorOptions = { viewport: { width: 860, height: 480 }, permissions: ['clipboard-read', 'clipboard-write'] };
+  const editor = () => scenario('Éditeur de niveaux /editor.html', editorOptions, async (page, context) => {
+    const { gameUrl } = editorServer;
+    const levelFile = join(EDITED_COPY, 'public', 'level.json');
+    const readDraft = () => page.evaluate(() => window.__EDITOR__.level);
+    const frames = (count) => waitFrames(page, count);
+    await openEditor(page, gameUrl);
+    const opened = await readDraft();
+
+    // Une caisse est ajoutée au centre de la vue, puis manipulée à la souris avec la poignée.
+    await page.locator('#assets button', { hasText: 'crate.glb' }).click();
+    await page.waitForFunction(() => window.__EDITOR__.stage.level.objects.length === 6);
+    await page.locator('#items button', { hasText: 'crate-1' }).click();
+    await frames(3);
+    const added = (await readDraft()).objects.at(-1);
+    const view = await page.locator('#view').boundingBox();
+    const [centerX, centerY] = [view.x + view.width / 2, view.y + view.height / 2];
+    const drag = async (dx, dy) => {
+      await page.mouse.move(centerX, centerY);
+      await frames(2);
+      await page.mouse.down();
+      await page.mouse.move(centerX + dx, centerY + dy, { steps: 4 });
+      await frames(2);
+      await page.mouse.up();
+      await frames(2);
+    };
+    const pickItem = (name) => page.locator('#items button', { hasText: name }).click();
+    await drag(110, 0);
+    const moved = (await readDraft()).objects.at(-1);
+    const shift = Math.hypot(moved.position[0] - added.position[0], moved.position[2] - added.position[2]);
+    assert(shift > 0.5 && moved.position[1] === 0, `Caisse mal déplacée : ${JSON.stringify(moved)}`);
+    await pickItem('crate-1'); // recentre la vue sur l'objet
+    await page.keyboard.press('r');
+    await frames(3);
+    await drag(60, 0);
+    const turned = (await readDraft()).objects.at(-1);
+    assert(turned.rotation?.some((value) => Math.abs(value) > 3), `Caisse non tournée : ${JSON.stringify(turned)}`);
+    await page.keyboard.press('e');
+    await frames(3);
+    await drag(60, -40);
+    const scaled = (await readDraft()).objects.at(-1);
+    assert(scaled.scale?.every((value) => value > 1.3 && value < 2.5), `Caisse non redimensionnée : ${JSON.stringify(scaled)}`);
+    assert(JSON.stringify((await readDraft()).objects.slice(0, 5)) === JSON.stringify(opened.objects), 'Des objets non touchés ont changé');
+
+    await page.keyboard.press('Control+z');
+    assert((await readDraft()).objects.at(-1).scale === undefined, "Ctrl + Z n'annule pas l'échelle");
+    await page.keyboard.press('Control+Shift+z');
+    assert(JSON.stringify((await readDraft()).objects.at(-1)) === JSON.stringify(scaled), "L'échelle n'est pas rétablie");
+
+    // Zones, relief et lumière.
+    await page.getByRole('button', { name: 'Zone de déclenchement' }).click();
+    await page.getByRole('button', { name: 'Zone de végétation' }).click();
+    await page.getByLabel('Relief').selectOption('collines');
+    await page.getByLabel('Graine').fill('42');
+    await page.getByLabel('Graine').press('Enter');
+    await page.getByLabel('Ambiance').selectOption('midi');
+    await page.getByLabel('Hauteur soleil').fill('40');
+    await page.waitForFunction(() => {
+      const { terrain, lighting } = window.__EDITOR__.stage.level.data;
+      return terrain.preset === 'collines' && terrain.seed === 42 && lighting.preset === 'midi' && lighting.sunElevation === 40;
+    });
+    await page.setViewportSize(EDITOR_SCREEN);
+    await pickItem('crate-1');
+    await frames(3);
+    await page.screenshot({ path: capture('-editeur') });
+
+    // Export : le fichier téléchargé et le presse-papiers portent le même texte, relu et validé.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter level.json' }).click()]);
+    const exported = readFileSync(await download.path(), 'utf8');
+    await page.locator('#status', { hasText: 'copié dans le presse-papiers' }).waitFor({ timeout: 5000 });
+    assert((await page.evaluate(() => navigator.clipboard.readText())) === exported, 'Le presse-papiers diffère du fichier');
+    assert(download.suggestedFilename() === 'level.json', `Fichier nommé ${download.suggestedFilename()}`);
+    const schema = JSON.parse(readFileSync(join(ROOT, 'engine', 'level', 'level.schema.json'), 'utf8'));
+    const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
+    assert(validate(JSON.parse(exported)), `Export refusé par le schéma : ${JSON.stringify(validate.errors)}`);
+    writeFileSync(join(OUT, 'level.exporte.json'), exported);
+
+    // Le fichier exporté, posé dans le jeu, redonne exactement ce que montrait l'éditeur.
+    const shown = await readLevelState(page, 'editor');
+    writeFileSync(levelFile, exported);
+    const player = await context.newPage();
+    const playerErrors = [];
+    player.on('console', (message) => message.type() === 'error' && playerErrors.push(message.text()));
+    player.on('pageerror', (error) => playerErrors.push(error.message));
+    await openGame(player, gameUrl, '&quality=low');
+    const loaded = await readLevelState(player, 'game');
+    for (const part of Object.keys(shown)) {
+      assert(JSON.stringify(shown[part]) === JSON.stringify(loaded[part]), `« ${part} » diffère entre l'éditeur et le jeu`);
+    }
+    // La voiture se place devant la caisse posée dans l'éditeur, pour la voir sur la capture.
+    await player.evaluate(([x, , z]) => {
+      const { vehicle, terrain, rig } = window.__SANDBOX__;
+      vehicle.body.teleport({ x: x + 1.5, y: terrain.height(x + 1.5, z - 9) + 0.5, z: z - 9 }, { x: 0, y: 0, z: 0, w: 1 });
+      rig.snap();
+    }, scaled.position);
+    await waitSteps(player, 40);
+    await player.screenshot({ path: capture('-niveau-exporte') });
+    assert(playerErrors.length === 0, `Erreurs dans le jeu : ${playerErrors.join(' ; ')}`);
+    await player.close();
+    return [
+      `caisse ajoutée, déplacée de ${shift.toFixed(1)} m, tournée et redimensionnée à la souris ; annuler et rétablir`,
+      'export : fichier et presse-papiers identiques, valides pour level.schema.json (Ajv)',
+      `jeu chargé avec l'export : ${shown.heights.length} hauteurs, soleil et ${shown.objects.length} objets identiques à l'éditeur`,
+    ];
+  });
+
+  /** « Tester » : le vrai jeu démarre avec le brouillon, puis disparaît sans laisser de mémoire. */
+  const editorTest = () => scenario('Éditeur : tester le niveau et revenir', { viewport: EDITOR_SCREEN }, async (page, context) => {
+    await openEditor(page, studioServer.gameUrl);
+    await page.getByLabel('Ambiance').selectOption('midi');
+    await page.locator('#assets button', { hasText: 'crate.glb' }).click();
+    await page.waitForFunction(() => window.__EDITOR__.stage.level.objects.length === 6);
+    const draft = await page.evaluate(() => window.__EDITOR__.level);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const readMemory = async () => {
+      // Deux passages : les objets à finaliseur ne partent qu'au second.
+      for (let i = 0; i < 2; i += 1) {
+        await cdp.send('HeapProfiler.collectGarbage');
+        await page.waitForTimeout(150);
+      }
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      const read = (name) => metrics.find((metric) => metric.name === name).value;
+      return { frames: read('Frames'), documents: read('Documents'), listeners: read('JSEventListeners'), heapMb: read('JSHeapUsedSize') / 1e6 };
+    };
+    const memory = [await readMemory()];
+    const playButton = page.locator('#play');
+    for (let cycle = 1; cycle <= TEST_CYCLES; cycle += 1) {
+      await playButton.click();
+      const handle = await page.waitForSelector('#test');
+      const game = await handle.contentFrame();
+      await handle.dispose(); // sinon ce script garderait lui-même le cadre en mémoire
+      await game.waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 20 && window.__SANDBOX__, null, { timeout: 45_000 });
+      if (cycle === 1) {
+        assert(JSON.stringify(await game.evaluate(() => window.__SANDBOX__.level.data)) === JSON.stringify(draft), "Le jeu testé n'a pas reçu le brouillon");
+        const paused = await page.evaluate(() => window.__ENGINE__.stats.steps);
+        await waitFrames(page, 5);
+        assert((await page.evaluate(() => window.__ENGINE__.stats.steps)) === paused, "L'éditeur tourne encore pendant le test");
+        await page.screenshot({ path: capture('-editeur-test') });
+        await page.setViewportSize(SMALL);
+      }
+      if (cycle % 2) await playButton.click();
+      else await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('#test'));
+      memory.push(await readMemory());
+    }
+    const [atRest, first, last] = [memory[0], memory[1], memory.at(-1)];
+    const trace = memory.map(({ frames: count, documents, listeners, heapMb }) => `${count}/${documents}/${listeners}/${heapMb.toFixed(1)}`).join(' → ');
+    assert(last.frames === atRest.frames, `Cadres de test non libérés : ${trace}`);
+    assert(last.documents <= first.documents && last.listeners <= first.listeners, `Pages de test non libérées : ${trace}`);
+    assert(last.heapMb - first.heapMb < 5, `Mémoire en hausse à chaque test : ${trace}`);
+    const before = await page.evaluate(() => window.__ENGINE__.stats.steps);
+    await page.waitForFunction((steps) => window.__ENGINE__.stats.steps > steps, before, { timeout: 10_000 });
+    return [
+      "le jeu testé reçoit le niveau en cours, l'éditeur se met en pause puis reprend",
+      `${TEST_CYCLES} allers-retours ; cadres/documents/écouteurs/Mo : ${trace}`,
     ];
   });
 
@@ -919,6 +1138,7 @@ try {
   });
   if (IS_DEMO) await together([controls, phone, hotReload, readable]);
   await together([pwa, studio]);
+  if (IS_DEMO) await together([editor, editorTest]);
 
   console.log(`\n✓ Vérification réussie\n  Captures :\n    ${captures.join('\n    ')}`);
 } catch (error) {
@@ -927,5 +1147,6 @@ try {
 } finally {
   await closeServer();
   await studioServer?.close();
-  rmSync(GAME_COPY, { recursive: true, force: true });
+  await editorServer?.close();
+  for (const copy of [GAME_COPY, EDITED_COPY]) rmSync(copy, { recursive: true, force: true });
 }

@@ -27,6 +27,7 @@
     "@gltf-transform/core": "^4.5.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "ajv": "^8.20.0",
     "gltf-validator": "^2.0.0-dev.3.10",
     "playwright": "^1.63.0",
     "typescript": "^7.1.2",

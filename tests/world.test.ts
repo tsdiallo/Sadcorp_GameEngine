@@ -1,18 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { Matrix4, PerspectiveCamera, Vector3, type InstancedMesh, type Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
 import { QUALITY_PRESETS, type QualityTier } from '../engine/gpu/quality.ts';
+import { parseLevel } from '../engine/level/format.ts';
 import { RapierPhysics } from '../engine/physics/physics.ts';
 import { createNoise } from '../engine/world/random.ts';
 import { Heightmap, type TerrainPath } from '../engine/world/terrain/heightmap.ts';
+import { createPath } from '../engine/world/terrain/path.ts';
 import { Terrain, TERRAIN_DEFAULTS } from '../engine/world/terrain/terrain.ts';
 import { growCell, type CellRequest } from '../engine/world/vegetation/placement.ts';
 import { createSteppePlants } from '../engine/world/vegetation/plants.ts';
 import { Vegetation, type VegetationSettings } from '../engine/world/vegetation/vegetation.ts';
-import { TRACK_PATH, trackPoint } from '../games/sandbox-demo/track.ts';
 
 const worlds: RapierPhysics[] = [];
 afterEach(() => worlds.splice(0).forEach((world) => world.dispose()));
 
+/** Circuit de la démo. */
+const TRACK = createPath(parseLevel(readFileSync('games/sandbox-demo/public/level.json', 'utf8')).path!);
 const SETTINGS = { ...TERRAIN_DEFAULTS, seed: 7 };
 /** Piste rectiligne le long de l'axe Z. */
 const PATH: TerrainPath = { offset: (x) => x, halfWidth: 3.6 };
@@ -69,10 +73,10 @@ describe('relief', () => {
 });
 
 it.each([0, 770, 31_337])('le circuit de la démo reste roulant avec la graine %i, même en relief fort', (seed) => {
-  const map = new Heightmap({ ...SETTINGS, seed, amplitude: 40 }, TRACK_PATH);
+  const map = new Heightmap({ ...SETTINGS, seed, amplitude: 40 }, TRACK);
   for (let i = 0; i < 300; i += 1) {
     for (const side of [-3, 0, 3]) {
-      const { x, z } = trackPoint(i / 300, side);
+      const { x, z } = TRACK.point(i / 300, side);
       expect(map.sample(x, z).slope).toBeLessThan(14);
     }
   }
@@ -182,6 +186,20 @@ describe('placement des plantes', () => {
       expect(y).toBeLessThanOrEqual(height);
       expect(y).toBeGreaterThan(height - 0.4);
     }
+  });
+
+  it('une zone vide ou remplit son cercle, et laisse le reste intact', () => {
+    const plain = places(growCell(request));
+    const center = plain[0]!;
+    const radius = request.size / 4;
+    const count = (list: typeof plain, isInside: boolean, share = 1) =>
+      list.filter(({ x, z }) => Math.hypot(x - center.x, z - center.z) < radius * share === isInside).length;
+    const withZone = (tries: number) => places(growCell({ ...request, zones: [{ x: center.x, z: center.z, radius, tries }] }));
+    const [bare, dense] = [withZone(0), withZone(request.tries * 3)];
+    // Le bord se fond sur 20 % du rayon : le cœur, lui, est vraiment nu.
+    expect(count(bare, true, 0.75)).toBe(0);
+    expect(count(dense, true)).toBeGreaterThan(count(plain, true) * 1.5);
+    for (const list of [bare, dense]) expect(count(list, false)).toBe(count(plain, false));
   });
 
   it('ajoute des plantes sans déplacer les autres quand la densité monte', () => {

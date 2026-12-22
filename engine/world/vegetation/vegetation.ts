@@ -36,6 +36,15 @@ import type { Terrain } from '../terrain/terrain.ts';
 import { growCell, type Clearing, type PlantCell } from './placement.ts';
 import type { PlantSpecies } from './plants.ts';
 
+/** Zone circulaire à densité propre. */
+export interface VegetationZone {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  /** 0 = clairière, 1 = pleine densité ; jusqu'à 3 pour un fourré. */
+  readonly density: number;
+}
+
 export interface VegetationSettings {
   readonly seed: number;
   /** De 0 à 1, par rapport au budget du palier GPU. */
@@ -44,6 +53,8 @@ export interface VegetationSettings {
   readonly wind: number;
   /** Couleur du sol, reprise à la base de l'herbe. */
   readonly groundColor: string;
+  /** Zones qui remplacent `density` ; la dernière de la liste gagne. */
+  readonly zones: readonly VegetationZone[];
 }
 
 export interface VegetationOptions {
@@ -53,7 +64,7 @@ export interface VegetationOptions {
   readonly clearings?: readonly Clearing[];
 }
 
-export const VEGETATION_DEFAULTS: VegetationSettings = { seed: 1, density: 1, wind: 0.5, groundColor: '#a08a4a' };
+export const VEGETATION_DEFAULTS: VegetationSettings = { seed: 1, density: 1, wind: 0.5, groundColor: '#a08a4a', zones: [] };
 
 const CELLS_ACROSS = 6; // cellules entre la caméra et la distance d'affichage
 const VIEW_SHARE = 0.25; // part d'un cercle que voit une caméra courante, marges comprises
@@ -86,7 +97,7 @@ export class Vegetation {
   /** Ajouté à la scène par `context.createVegetation`. */
   readonly object = new Group();
   readonly #terrain: Terrain;
-  readonly #clearings: readonly Clearing[];
+  #clearings: readonly Clearing[];
   readonly #sunDirection: () => Readonly<Vector3> | null;
   readonly #layers: readonly Layer[];
   readonly #wind = uniform(0);
@@ -130,7 +141,15 @@ export class Vegetation {
     const before = this.#settings;
     this.#settings = { ...before, ...settings };
     this.#applyLook();
-    if (this.#settings.seed !== before.seed || this.#settings.density !== before.density) this.#forget();
+    const { seed, density, zones } = this.#settings;
+    const hasMovedZone = JSON.stringify(zones) !== JSON.stringify(before.zones);
+    if (seed !== before.seed || density !== before.density || hasMovedZone) this.#forget();
+  }
+
+  /** Remplace les zones laissées nues sous le décor, par exemple une fois ce décor posé. */
+  keepClear(clearings: readonly Clearing[]): void {
+    this.#clearings = clearings;
+    this.#forget();
   }
 
   /** @internal Trie les plantes visibles. Appelé par le moteur avant chaque image. */
@@ -245,17 +264,20 @@ export class Vegetation {
       const { species, index, cellSize, view, budget } = layer;
       // Une vue courante remplit le budget à pleine densité ; `budget` reste le plafond dur.
       const perSquareMeter = budget / (Math.PI * view * view * VIEW_SHARE * AVERAGE_KEPT);
+      const { seed, density, zones } = this.#settings;
+      const triesFor = (share: number) => Math.round(perSquareMeter * cellSize * cellSize * share);
       cell = growCell({
-        seed: this.#settings.seed,
+        seed,
         species: index,
         column,
         row,
         size: cellSize,
-        tries: Math.round(perSquareMeter * cellSize * cellSize * this.#settings.density),
+        tries: triesFor(density),
         habitat: species.habitat,
         limit: this.#terrain.size / 2 - 1,
         sample: (x, z) => this.#terrain.sample(x, z),
         clearings: this.#clearings,
+        zones: zones.map(({ x, z, radius, density: share }) => ({ x, z, radius, tries: triesFor(share) })),
       });
       // Rang remplacé par la portée : calculée une fois, puis lue par le tri et par le shader.
       for (let i = 1; i < cell.traits.length; i += 2) cell.traits[i] = reachOf(cell.traits[i]!);

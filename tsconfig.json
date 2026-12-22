@@ -17,5 +17,5 @@
     "noEmit": true,
     "paths": { "@engine": ["./engine/index.ts"] }
   },
-  "include": ["engine", "games", "studio", "tools", "tests", "vite.config.ts"]
+  "include": ["engine", "games", "studio", "editor", "tools", "tests", "vite.config.ts"]
 }

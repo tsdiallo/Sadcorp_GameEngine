@@ -1,0 +1,22 @@
+{
+  "$schema": "../../../engine/level/level.schema.json",
+  "version": 1,
+  "name": "Rallye de la steppe",
+  "terrain": { "preset": "steppe", "seed": 7 },
+  "path": {
+    "points": [[46, -48], [46, -10], [46, 32], [34, 70], [0, 86], [-32, 66], [-32, 30], [-56, -4], [-46, -46], [-8, -56], [18, -86], [42, -78]],
+    "halfWidth": 3.6,
+    "closed": true
+  },
+  "vegetation": { "density": 0.85, "wind": 0.5 },
+  "lighting": { "preset": "soleil-rasant", "hdri": "./hdri/quarry_01_1k.hdr" },
+  "spawn": { "position": [46, 0.05, -30], "heading": 0 },
+  "objects": [
+    { "id": "caisse-1", "asset": "./assets/crate.glb", "tag": "caisse", "position": [48.6, 0.03, 26], "rotation": [0, 5.73, 0], "mass": 25 },
+    { "id": "caisse-2", "asset": "./assets/crate.glb", "tag": "caisse", "position": [49.9, 0.03, 26.2], "rotation": [0, -8.59, 0], "mass": 25 },
+    { "id": "caisse-3", "asset": "./assets/crate.glb", "tag": "caisse", "position": [49.2, 1.05, 26.1], "rotation": [0, 20.05, 0], "mass": 25 },
+    { "id": "caisse-4", "asset": "./assets/crate.glb", "tag": "caisse", "position": [51.2, 0.03, 27.4], "rotation": [0, 28.65, 0], "mass": 25 },
+    { "id": "caisse-5", "asset": "./assets/crate.glb", "tag": "caisse", "position": [49.4, 0.03, 28.6], "rotation": [0, -17.19, 0], "mass": 25 }
+  ],
+  "triggers": [{ "id": "arrivee", "tag": "ligne", "shape": "box", "position": [46, 0, -15], "size": [10, 5, 2] }]
+}

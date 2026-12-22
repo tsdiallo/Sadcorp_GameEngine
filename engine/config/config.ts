@@ -1,4 +1,4 @@
-import { applyStyles, FONT } from '../ui/styles.ts';
+import { showProblems } from '../ui/problems.ts';
 import { ConfigError, parseConfig, type Infer, type Schema } from './schema.ts';
 
 /** Réglages d'un jeu. `current` change en direct pendant le développement. */
@@ -24,10 +24,10 @@ export function createConfig<S extends Schema>(schema: S, raw: unknown): Config<
       } catch (error) {
         const problems = error instanceof ConfigError ? error.problems : [`JSON illisible : ${(error as Error).message}`];
         console.warn(`config.json ignoré : ${problems.join(' ; ')}`);
-        showProblems(problems);
+        showProblems('config.json', problems);
         return;
       }
-      showProblems([]);
+      showProblems('config.json', []);
       for (const listener of listeners) listener(current);
     });
   }
@@ -42,30 +42,4 @@ export function createConfig<S extends Schema>(schema: S, raw: unknown): Config<
       return () => listeners.delete(apply);
     },
   };
-}
-
-function showProblems(problems: readonly string[]): void {
-  document.querySelector('[data-engine-config-error]')?.remove();
-  if (problems.length === 0) return;
-  const box = document.createElement('div');
-  box.dataset.engineConfigError = '';
-  box.setAttribute('role', 'alert');
-  box.textContent = `config.json ignoré, dernières valeurs valides conservées\n${problems.join('\n')}`;
-  applyStyles(box, {
-    position: 'fixed',
-    zIndex: '10',
-    left: '50%',
-    top: 'max(48px, env(safe-area-inset-top))',
-    transform: 'translateX(-50%)',
-    maxWidth: 'min(36rem, 90vw)',
-    padding: '10px 16px',
-    borderRadius: '8px',
-    background: '#5c1f1f',
-    color: '#fff',
-    font: FONT,
-    fontSize: '14px',
-    whiteSpace: 'pre-line',
-    pointerEvents: 'none',
-  });
-  document.body.append(box);
 }

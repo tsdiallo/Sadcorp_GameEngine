@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { gameConfigReload } from './tools/config-plugin.ts';
+import { assetList, devPage } from './tools/dev-page-plugin.ts';
 import { pwaServiceWorker } from './tools/pwa-plugin.ts';
-import { studioPage } from './tools/studio-plugin.ts';
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -28,6 +28,8 @@ export default defineConfig({
       'three',
       'three/webgpu',
       'three/tsl',
+      'three/addons/controls/OrbitControls.js',
+      'three/addons/controls/TransformControls.js',
       'three/addons/lights/SunLight.js',
       'three/addons/lights/SunLightNode.js',
       'three/addons/loaders/GLTFLoader.js',
@@ -37,6 +39,7 @@ export default defineConfig({
       'three/addons/tsl/display/GTAONode.js',
       'three/addons/tsl/display/SSRNode.js',
       'three/addons/tsl/display/TRAANode.js',
+      'three/addons/utils/SkeletonUtils.js',
       '@dimforge/rapier3d-compat',
     ],
   },
@@ -48,6 +51,12 @@ export default defineConfig({
     // Three.js WebGPU pèse près de 1 Mo minifié, et Rapier 4,3 Mo (WASM intégré, chargé à part).
     chunkSizeWarningLimit: 4500,
   },
-  plugins: [gameConfigReload(), pwaServiceWorker(), studioPage(fromRoot('./studio'))],
+  plugins: [
+    gameConfigReload(),
+    pwaServiceWorker(),
+    devPage('/studio.html', fromRoot('./studio')),
+    devPage('/editor.html', fromRoot('./editor')),
+    assetList(),
+  ],
   test: { root: fromRoot('.'), include: ['tests/**/*.test.ts'] },
 });
