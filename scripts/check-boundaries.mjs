@@ -1,6 +1,6 @@
 /**
  * Vérifie l'isolation moteur / jeux :
- *  - games/<jeu>/ et studio/ n'importent que `@engine` et leurs propres fichiers ;
+ *  - games/<jeu>/, studio/ et editor/ n'importent que `@engine` et leurs propres fichiers ;
  *  - engine/ n'importe que Three.js, Rapier et ses propres fichiers.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -43,7 +43,7 @@ export function findViolations(root) {
   };
 
   check('engine', (name) => name === 'three' || name.startsWith('three/') || name === '@dimforge/rapier3d-compat');
-  if (existsSync(join(root, 'studio'))) check('studio', (name) => name === '@engine');
+  for (const tool of ['studio', 'editor']) if (existsSync(join(root, tool))) check(tool, (name) => name === '@engine');
   for (const game of readdirSync(join(root, 'games'), { withFileTypes: true })) {
     if (game.isDirectory()) check(join('games', game.name), (name) => name === '@engine');
   }

@@ -1,10 +1,9 @@
-import { createNoise, createRandom, createSurfaceMaterial, THREE, type SurfaceOptions, type Clearing, type GameContext, type Physics, type PhysicsBody, type Terrain } from '@engine';
-import { TRACK_HALF_WIDTH, trackOffset, trackPoint } from './track.ts';
+import { createNoise, createRandom, createSurfaceMaterial, THREE, type SurfaceOptions, type Clearing, type GameContext, type Path, type Physics, type PhysicsBody, type Terrain } from '@engine';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const noise = createNoise(0);
 const DUST = '#a06a45';
-const SUN_GAP = 1.05; // rad : direction du soleil dans config.json, laissée dégagée
+const SUN_GAP = 1.05; // rad : direction du soleil dans level.json, laissée dégagée
 
 /** Rocher : sphère creusée par du bruit, facettes franches. */
 function createRock(seed: number, detail: number): THREE.BufferGeometry {
@@ -123,7 +122,7 @@ export interface Decor {
 }
 
 /** Décor modulaire : chaque élément est posé sur la piste par sa position le long du tracé. */
-export function createDecor({ scene, quality }: GameContext, physics: Physics, terrain: Terrain): Decor {
+export function createDecor({ scene, quality }: GameContext, physics: Physics, terrain: Terrain, track: Path): Decor {
   const detailed = quality.tier !== 'low';
   const surface = (options: SurfaceOptions) => createSurfaceMaterial(options, detailed);
   /** Remet chaque élément à la hauteur du sol. Rempli au fil de la construction. */
@@ -141,7 +140,7 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics, t
     const places: { x: number; z: number }[] = [];
     while (places.length < count) {
       const [x, z] = [between(-reach, reach), between(-reach, reach)];
-      const offset = Math.abs(trackOffset(x, z));
+      const offset = Math.abs(track.offset(x, z));
       if (offset > near && offset < far) places.push({ x, z });
     }
     return places;
@@ -194,7 +193,7 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics, t
   const headShape = new THREE.BoxGeometry(0.135, 0.3, 0.135).translate(0, 0.9, 0);
   const postHomes: { position: THREE.Vector3; rotation: THREE.Quaternion }[] = [];
   const posts = Array.from({ length: 44 }, (_, i) => {
-    const { x, z, heading } = trackPoint((Math.floor(i / 2) + 0.5) / 22, (i % 2 ? 1 : -1) * (TRACK_HALF_WIDTH + 1.1));
+    const { x, z, heading } = track.point((Math.floor(i / 2) + 0.5) / 22, (i % 2 ? 1 : -1) * (track.halfWidth + 1.1));
     const post = new THREE.Group();
     for (const [shape, material] of [[poleShape, white], [headShape, orange]] as const) {
       const mesh = new THREE.Mesh(shape, material);
@@ -231,7 +230,7 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics, t
     settlers.push(() => body.teleport(...place()));
   };
   const station = (at: number, side = 0) => {
-    const { x, z, heading } = trackPoint(at, side);
+    const { x, z, heading } = track.point(at, side);
     const group = new THREE.Group();
     group.position.set(x, 0, z);
     group.rotation.y = heading;
@@ -243,7 +242,7 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics, t
   // Portique de départ.
   const steel = surface({ surface: 'metal', size: 1.1, wear: 0.2, cavity: 0.15, color: '#3a4048', roughness: 0.42, metalness: 0.8 });
   const arch = station(0.075);
-  const half = TRACK_HALF_WIDTH + 1.3;
+  const half = track.halfWidth + 1.3;
   for (const side of [-1, 1]) {
     block(arch, new THREE.Vector3(0.45, 6, 0.45), new THREE.Vector3(side * half, 2.8, 0), steel);
     block(arch, new THREE.Vector3(1.1, 0.7, 1.4), new THREE.Vector3(side * half, 0.2, 0), orange);

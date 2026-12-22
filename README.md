@@ -16,6 +16,8 @@ npm run dev
 | Commande | Rôle |
 | --- | --- |
 | `npm run dev` | Serveur de développement (sans service worker) |
+| `/editor.html` pendant `npm run dev` | Éditeur de niveaux |
+| `/studio.html` pendant `npm run dev` | Chambre Noire, pour inspecter un `.glb` |
 | `npm run build` | Contrôle des types, puis build dans `dist/<jeu>/` |
 | `npm run preview` | Sert le build, pour tester l'installation PWA |
 | `npm test` | Tests unitaires |
@@ -40,19 +42,21 @@ engine/            moteur réutilisable, sans code propre à un jeu
   feel/            hitstop, secousse, easing, ressorts, audio, caméras
   gpu/             détection WebGPU, paliers de qualité et résolution adaptative
   input/           clavier, manette, tactile et viewport mobile
+  level/           niveaux level.json : schéma, validation, chargement, zones de déclenchement
   physics/         Rapier (WASM), avancé par la boucle fixe, véhicules
   render/          ciel HDRI, soleil, reflets, brume, matières, post-traitement, poussière
   ui/              compteur FPS, compteurs de rendu et écrans d'information
   world/           terrain généré par une graine et végétation instanciée
   pwa/             enregistrement du service worker
 games/<jeu>/       une application autonome par jeu
+editor/            éditeur de niveaux, outil de développement jamais livré aux joueurs
 studio/            Chambre Noire, outil de développement jamais livré aux joueurs
 tools/             plugins Vite et inspection des assets
 scripts/           contrôles en ligne de commande
 tests/             tests unitaires
 ```
 
-Un jeu n'importe que `@engine` et ses propres fichiers, la Chambre Noire aussi. `engine/` n'importe que Three.js, Rapier
+Un jeu n'importe que `@engine` et ses propres fichiers ; l'éditeur et la Chambre Noire aussi. `engine/` n'importe que Three.js, Rapier
 et ses propres fichiers. `npm run check:boundaries` le vérifie.
 
 ## Scène vitrine
@@ -96,6 +100,72 @@ void startEngine(document.querySelector<HTMLElement>('#app')!, ({ scene, camera,
   };
 });
 ```
+
+## Niveaux
+
+Un niveau est un fichier `games/<jeu>/public/level.json`. N'importe quel jeu le charge en un appel :
+
+```ts
+const level = await context.loadLevel('./level.json');
+
+level.spawn;            // départ : position, rotation, heading
+level.terrain;          // relief, avec height(x, z)
+level.tagged('caisse'); // objets portant cette étiquette : { id, object, body }
+level.track(vehicle.body);
+level.onTrigger(({ trigger, entered }) => { /* un corps suivi entre dans une zone, ou en sort */ });
+level.reset();          // chaque objet à sa place de départ
+```
+
+L'appel crée le terrain, les plantes, la lumière, les objets et leurs colliders. La physique est créée au besoin ;
+pour en choisir la gravité, appeler `createPhysics` avant.
+
+### Éditeur
+
+`npm run dev`, puis ouvrir `/editor.html`. Il ouvre le `level.json` du jeu lancé, ou un niveau vide s'il n'existe pas.
+
+| Action | Commande |
+| --- | --- |
+| Tourner, décaler, zoomer la vue | Glisser, clic droit, molette |
+| Se déplacer | ZQSD, WASD ou flèches |
+| Poignée : déplacer, tourner, échelle | T, R, E |
+| Annuler, rétablir | Ctrl + Z, Ctrl + Maj + Z |
+| Dupliquer, supprimer | Ctrl + D, Suppr |
+
+- **Ajouter.** Chaque `.glb` du dossier `public/` a son bouton. L'objet se pose au centre de la vue et suit le relief quand on le glisse.
+- **Tester le niveau.** Le vrai jeu s'ouvre dans la page avec le niveau en cours. Échap ou « Revenir à l'éditeur » l'arrête.
+- **Exporter.** `level.json` est téléchargé et copié. Le placer dans `games/<jeu>/public/` ; l'éditeur n'écrit jamais dans le projet.
+- **Préréglages.** En choisir un efface les réglages propres au niveau qu'il remplace ; la graine et le ciel restent.
+- **Ce qu'il ne montre pas.** Les décors ajoutés par le code du jeu et ses effets d'image : ils apparaissent en testant.
+  Le chemin est affiché, mais se modifie dans le fichier.
+
+### Format
+
+[`engine/level/level.schema.json`](engine/level/level.schema.json) décrit et borne chaque champ. Le moteur valide avec ce
+même fichier, et un éditeur de code s'en sert pour l'autocomplétion grâce à la ligne `$schema`.
+
+```json
+{
+  "version": 1,
+  "name": "Mon niveau",
+  "terrain": { "preset": "collines", "seed": 42, "amplitude": 12 },
+  "vegetation": { "density": 0.8, "zones": [{ "id": "clairiere", "position": [0, 0], "radius": 20, "density": 0 }] },
+  "lighting": { "preset": "midi", "sunElevation": 40 },
+  "spawn": { "position": [0, 0, 0], "heading": 90 },
+  "objects": [{ "id": "caisse-1", "asset": "./assets/crate.glb", "tag": "caisse", "position": [5, 0, 3], "rotation": [0, 45, 0], "mass": 25 }],
+  "triggers": [{ "id": "arrivee", "shape": "box", "position": [20, 0, 0], "size": [8, 4, 2] }]
+}
+```
+
+- **Hauteurs.** Le deuxième nombre d'une position est une hauteur **au-dessus du sol**, pas une altitude : changer de relief ne
+  noie ni ne suspend rien.
+- **Unités.** Mètres et degrés. `heading` : 0 vers +Z, 90 vers +X.
+- **Préréglages.** Terrain : `steppe`, `plaine`, `collines`, `canyon`. Lumière : `soleil-rasant`, `midi`, `couvert`, `crepuscule`.
+  Tout réglage écrit à côté passe devant.
+- **Objets.** Avec `mass`, l'objet est mobile ; sans, il est fixe. `collider` : `auto`, `box`, `capsule` ou `none`.
+- **Chemin.** `path` (facultatif) creuse une piste : `points`, `halfWidth`, `closed`.
+
+Avec `npm run dev`, enregistrer le fichier met à jour le jeu et l'éditeur sans recharger la page ; seuls le chemin et la photo du
+ciel la rechargent. Un fichier invalide est expliqué à l'écran, champ par champ, et la dernière version valide reste active.
 
 ## Physique, commandes, caméra et ressenti
 
@@ -260,7 +330,7 @@ config.watch(({ physics: { gravity } }) => { physics.gravity = gravity; });
 Avec `npm run dev`, chaque enregistrement s'applique sans recharger la page. Une valeur invalide est
 signalée à l'écran et les dernières valeurs valides restent actives. Le build fige les réglages.
 
-Dans la démo, `terrain.seed` refait le relief et remet la voiture au départ ; `vegetation.density` ne change que les plantes.
+`config.json` règle le ressenti du jeu (voiture, caméras, image, son, gravité) ; le monde se règle dans [`level.json`](#niveaux).
 
 ## Assets `.glb`
 

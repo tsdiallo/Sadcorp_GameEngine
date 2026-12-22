@@ -69,12 +69,13 @@ export function createHud(overlay: HTMLElement, input: Input<DemoAction>) {
   overlay.append(style, bar, status, help);
 
   return {
-    show(state: { mode: CameraMode; muted: boolean; recording: boolean; speed: number }) {
+    show(state: { mode: CameraMode; muted: boolean; recording: boolean; speed: number; lap: number | null }) {
       for (const [action, button] of buttons) {
         button.setAttribute('aria-pressed', String(action === 'mute' ? !state.muted : action === state.mode));
       }
       clip.setAttribute('aria-pressed', String(state.recording));
-      const text = `${Math.round(Math.abs(state.speed) * 3.6)} km/h · vue ${CAMERAS[state.mode]}`;
+      const lap = state.lap === null ? '' : ` · tour ${state.lap.toFixed(1).replace('.', ',')} s`;
+      const text = `${Math.round(Math.abs(state.speed) * 3.6)} km/h · vue ${CAMERAS[state.mode]}${lap}`;
       if (status.textContent !== text) status.textContent = text;
     },
   };

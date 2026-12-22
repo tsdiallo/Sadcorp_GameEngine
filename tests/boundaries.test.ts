@@ -29,6 +29,7 @@ it.each([
   ['games/a/x.ts', `export * from '../b/main.ts';`],
   ['games/a/x.ts', `const m = await import('../../engine/index.ts');`],
   ['studio/x.ts', `import { buildAsset } from '../engine/assets/build-asset.ts';`],
+  ['editor/x.ts', `import { OrbitControls } from 'three/addons/controls/OrbitControls.js';`],
   ['engine/x.ts', `import '../games/a/main.ts';`],
 ])('refuse dans %s : %s', (file, code) => {
   write(file, code);

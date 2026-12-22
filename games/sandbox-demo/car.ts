@@ -6,15 +6,14 @@ import {
   TSL,
   type GameAsset,
   type GameContext,
+  type Level,
   type Physics,
   type SurfaceOptions,
-  type Terrain,
   type Vehicle,
   type VehicleControls,
   type VehicleTuning,
   type VehicleWheel,
 } from '@engine';
-import { START } from './track.ts';
 
 const WHEELS = [
   { name: 'Roue_AVG', isFront: true },
@@ -37,7 +36,6 @@ const PARTS: Readonly<Record<string, SurfaceOptions>> = {
   Pneu: { surface: 'grain', size: 0.09, relief: 1.6, wear: 0.1, dust: { height: 9, amount: 0.35, color: DUST } },
   Jante: { surface: 'metal', size: 0.4, wear: 0.15, cavity: 0.2, dust: { height: 9, amount: 0.22, color: DUST } },
 };
-const NO_TURN = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Retrouve les roues du `.glb` par leur nom ; leur place et leur rayon viennent du modèle. */
@@ -73,11 +71,11 @@ export interface Car {
   reset(): void;
 }
 
-export function createCar({ scene, quality }: GameContext, physics: Physics, terrain: Terrain, asset: GameAsset): Car {
+export function createCar({ scene, quality }: GameContext, physics: Physics, level: Level, asset: GameAsset): Car {
   const { object, dimensions } = asset;
   const wheels = findWheels(object);
-  const startPosition = () => new THREE.Vector3(START.x, terrain.height(START.x, START.z) + 0.05, START.z);
-  object.position.copy(startPosition());
+  object.position.copy(level.spawn.position);
+  object.quaternion.copy(level.spawn.rotation);
   const materials = applySurfaces(object, PARTS, PARTS.Plastique!, quality.tier !== 'low');
   object.add(createContactShadow(dimensions.x, dimensions.z));
   scene.add(object);
@@ -146,7 +144,7 @@ export function createCar({ scene, quality }: GameContext, physics: Physics, ter
       if (flippedFor > FLIP_DELAY) {
         const { x, z } = body.position;
         const turn = new THREE.Quaternion().setFromAxisAngle(UP, vehicle.heading);
-        place(new THREE.Vector3(x, terrain.height(x, z) + 0.6, z), turn);
+        place(new THREE.Vector3(x, level.terrain.height(x, z) + 0.6, z), turn);
       }
     },
     render(alpha) {
@@ -157,6 +155,6 @@ export function createCar({ scene, quality }: GameContext, physics: Physics, ter
       vehicle.tune(tuning);
       dust.color = dustColor;
     },
-    reset: () => place(startPosition(), NO_TURN),
+    reset: () => place(level.spawn.position, level.spawn.rotation),
   };
 }
