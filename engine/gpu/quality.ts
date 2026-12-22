@@ -7,6 +7,12 @@ export interface QualitySettings {
   readonly antialias: boolean;
   /** Côté de la shadow map en pixels ; 0 désactive les ombres. */
   readonly shadowMapSize: number;
+  /** Portée des ombres du soleil depuis la caméra, en mètres. */
+  readonly shadowDistance: number;
+  /** Bords d'ombre adoucis. */
+  readonly softShadows: boolean;
+  /** Halo des zones lumineuses et vignettage (passe de post-traitement). */
+  readonly bloom: boolean;
 }
 
 /** Ce que le navigateur accepte de dire du GPU et de l'appareil. */
@@ -22,9 +28,9 @@ export interface GpuProfile {
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
-  low: { tier: 'low', maxPixelRatio: 1, antialias: false, shadowMapSize: 0 },
-  medium: { tier: 'medium', maxPixelRatio: 1.5, antialias: true, shadowMapSize: 1024 },
-  high: { tier: 'high', maxPixelRatio: 2, antialias: true, shadowMapSize: 2048 },
+  low: { tier: 'low', maxPixelRatio: 1, antialias: false, shadowMapSize: 1024, shadowDistance: 45, softShadows: false, bloom: false },
+  medium: { tier: 'medium', maxPixelRatio: 1.5, antialias: true, shadowMapSize: 2048, shadowDistance: 80, softShadows: true, bloom: true },
+  high: { tier: 'high', maxPixelRatio: 2, antialias: true, shadowMapSize: 4096, shadowDistance: 140, softShadows: true, bloom: true },
 };
 
 export function isQualityTier(value: unknown): value is QualityTier {

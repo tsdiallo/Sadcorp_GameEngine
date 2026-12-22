@@ -12,14 +12,17 @@ const camera = {
 export const config = createConfig(
   {
     physics: { gravity: field.number(-100, 0) },
-    player: {
-      speed: field.number(0, 40),
-      acceleration: field.number(1, 500),
-      jumpHeight: field.number(0, 20),
+    car: {
+      topSpeed: field.number(1, 80),
+      acceleration: field.number(1, 40),
+      braking: field.number(1, 60),
+      steerAngle: field.number(5, 60),
+      grip: field.number(0.1, 3),
+      drift: field.number(0, 1),
+      suspensionHz: field.number(0.8, 6),
     },
-    shock: {
-      force: field.number(0, 100),
-      radius: field.number(0, 40),
+    impact: {
+      minSpeed: field.number(0, 40),
       hitstopMs: field.number(0, 500),
       shakeIntensity: field.number(0, 1),
       shakeMs: field.number(0, 3000),
@@ -31,13 +34,25 @@ export const config = createConfig(
       topdown: camera,
       chase: camera,
     },
-    lighting: {
-      background: field.color(),
-      skyColor: field.color(),
-      skyIntensity: field.number(0, 20),
+    atmosphere: {
+      sunElevation: field.number(1, 90),
+      sunAzimuth: field.number(-360, 360),
       sunColor: field.color(),
       sunIntensity: field.number(0, 20),
+      skyIntensity: field.number(0, 10),
+      environmentIntensity: field.number(0, 10),
+      dust: field.number(0, 10),
+      visibility: field.number(10, 5000),
+      groundColor: field.color(),
     },
+    image: {
+      exposure: field.number(0.05, 5),
+      bloomStrength: field.number(0, 2),
+      bloomRadius: field.number(0, 1),
+      bloomThreshold: field.number(0, 20),
+      vignette: field.number(0, 1),
+    },
+    dust: { color: field.color(), opacity: field.number(0, 1) },
     audio: { volume: field.number(0, 1) },
   },
   raw,

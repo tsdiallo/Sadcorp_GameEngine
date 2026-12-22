@@ -53,6 +53,16 @@ export interface PadSnapshot {
   readonly buttons: readonly boolean[];
 }
 
+/** Commandes imposées pour un pas par le pilote automatique. */
+export interface ScriptedFrame<Action extends string> {
+  readonly move: Axis2;
+  readonly look: Axis2;
+  readonly hold: readonly Action[];
+  readonly press: readonly Action[];
+  /** Actions que le joueur garde malgré le pilote. */
+  readonly passthrough: readonly Action[];
+}
+
 /**
  * État des commandes, sans aucune dépendance au navigateur.
  * Les événements arrivent n'importe quand ; `step` en donne une vue stable à chaque pas fixe.
@@ -67,6 +77,9 @@ export class InputState<Action extends string> {
   #pad: PadSnapshot = { axes: [], buttons: [] };
   #lookDelta = { x: 0, y: 0 };
   readonly #latched = new Set<Action>();
+
+  #script: (() => ScriptedFrame<Action> | null) | null = null;
+  #scripted: ScriptedFrame<Action> | null = null;
 
   #pressed: ReadonlySet<Action> = new Set();
   #move: Axis2 = { x: 0, y: 0 };
@@ -87,6 +100,7 @@ export class InputState<Action extends string> {
   }
 
   isDown(action: Action): boolean {
+    if (this.#scripted && !this.#scripted.passthrough.includes(action)) return this.#scripted.hold.includes(action);
     if (this.#touchButtons.has(action)) return true;
     if (this.#bindings.get(action)?.pad?.some((index) => this.#pad.buttons[index])) return true;
     for (const actions of this.#keys.values()) if (actions.includes(action)) return true;
@@ -160,10 +174,26 @@ export class InputState<Action extends string> {
     this.#lookDelta = { x: 0, y: 0 };
   }
 
+  /** @internal Le pilote fournit les commandes de chaque pas, jusqu'à ce qu'il retourne `null`. */
+  follow(script: () => ScriptedFrame<Action> | null): void {
+    this.#script = script;
+  }
+
   /** @internal Fige la vue des commandes pour le pas qui commence. */
   step(dt: number): void {
-    this.#pressed = new Set(this.#latched);
+    const pressed = [...this.#latched];
     this.#latched.clear();
+    this.#scripted = this.#script?.() ?? null;
+    if (this.#scripted) {
+      const { move, look, press, passthrough } = this.#scripted;
+      this.#pressed = new Set([...press, ...pressed.filter((action) => passthrough.includes(action))]);
+      this.#move = clampLength(move);
+      this.#look = look;
+      this.#lookDelta = { x: 0, y: 0 };
+      return;
+    }
+    this.#script = null;
+    this.#pressed = new Set(pressed);
 
     const [lx = 0, ly = 0, rx = 0, ry = 0] = this.#pad.axes;
     const left = deadZone({ x: lx, y: -ly });

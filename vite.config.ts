@@ -24,7 +24,17 @@ export default defineConfig({
   },
   optimizeDeps: {
     // Déclarés d'avance : une découverte tardive rechargerait la page en pleine capture.
-    include: ['three/webgpu', 'three', 'three/addons/loaders/GLTFLoader.js', '@dimforge/rapier3d-compat'],
+    include: [
+      'three',
+      'three/webgpu',
+      'three/tsl',
+      'three/addons/lights/SunLight.js',
+      'three/addons/lights/SunLightNode.js',
+      'three/addons/loaders/GLTFLoader.js',
+      'three/addons/objects/SkyMesh.js',
+      'three/addons/tsl/display/BloomNode.js',
+      '@dimforge/rapier3d-compat',
+    ],
   },
   server: { fs: { allow: [fromRoot('.')] } },
   build: {

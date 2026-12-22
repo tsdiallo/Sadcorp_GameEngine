@@ -1,204 +1,162 @@
 import { loadAsset, THREE, type CameraMode, type Game, type GameContext, type PhysicsBody } from '@engine';
+import { createCar } from './car.ts';
 import { config } from './config.ts';
-import { createHud, type SandboxAction } from './hud.ts';
-import { createPlayer } from './player.ts';
+import { createDecor } from './decor.ts';
+import { createHud, type DemoAction } from './hud.ts';
+import { groundAt, START } from './track.ts';
 
-const ARENA = 40; // m
-const PLAYER_START = new THREE.Vector3(0, 0.02, 5);
-const CRATES: readonly (readonly [x: number, y: number, z: number, turn: number])[] = [
-  [0.1, 5, -0.05, 0.3], // tombe sur la pile : preuve de gravité et de collision
-  [0, 0, 0, 0],
-  [-1.3, 0, 0.2, 0.15],
-  [1.4, 0, -0.2, -0.2],
-  [-3.4, 0, 2.6, 0.5],
-  [3.8, 0, 2, -0.4],
+const CRATE = 1.02; // m entre deux caisses empilées
+/** Caisses au bord de la piste, sur la trajectoire du pilote automatique. x, étage, z, rotation. */
+const CRATES: readonly (readonly [x: number, level: number, z: number, turn: number])[] = [
+  [START.x + 2.6, 0, 26, 0.1],
+  [START.x + 3.9, 0, 26.2, -0.15],
+  [START.x + 3.2, 1, 26.1, 0.35],
+  [START.x + 5.2, 0, 27.4, 0.5],
+  [START.x + 3.4, 0, 28.6, -0.3],
 ];
 const MODES: readonly CameraMode[] = ['tps', 'topdown', 'chase'];
-const TRACE_STEPS = 180;
+const IMPACT_PAUSE = 0.5; // s : un carambolage ne doit pas enchaîner les arrêts sur image
+const AUTO_ALIGN = 1.2; // s sans regarder avant que la vue libre revienne derrière la voiture
 
-/** Terrain d'essai du moteur : physique, ressenti, caméras, commandes et réglages à chaud. */
-export async function createSandboxScene(context: GameContext): Promise<Game> {
-  const { scene, feel, overlay, quality } = context;
-  const [physics, crateAsset] = await Promise.all([context.createPhysics(), loadAsset('./assets/crate.glb')]);
+const turnBetween = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-  const input = context.createInput<SandboxAction>({
+/** Scène vitrine du moteur : voiture de rallye, soleil rasant, pilote automatique et clip vidéo. */
+export async function createDemoScene(context: GameContext): Promise<Game> {
+  const { scene, feel, overlay } = context;
+  const [physics, carAsset, crateAsset] = await Promise.all([
+    context.createPhysics(),
+    loadAsset('./assets/rally-car.glb'),
+    loadAsset('./assets/crate.glb'),
+  ]);
+
+  const input = context.createInput<DemoAction>({
     actions: {
-      jump: { codes: ['Space'], pad: [0], touch: 'Saut' },
-      shock: { codes: ['KeyF'], pad: [2], touch: 'Choc' },
+      handbrake: { codes: ['Space'], pad: [0], touch: 'Frein' },
+      gas: { pad: [7] },
+      brake: { pad: [6] },
       tps: { codes: ['Digit1', 'Numpad1'] },
       topdown: { codes: ['Digit2', 'Numpad2'] },
       chase: { codes: ['Digit3', 'Numpad3'] },
+      clip: { letter: 'c' },
       mute: { letter: 'm' },
       reset: { letter: 'r', pad: [9] },
     },
   });
   const hud = createHud(overlay, input);
+  const recorder = context.createClipRecorder({ name: 'sandbox-demo', maxSeconds: 10 });
+  const atmosphere = context.createAtmosphere(config.current.atmosphere);
+  const image = context.createPostProcess(config.current.image);
 
-  // Décor
-  const background = new THREE.Color();
-  scene.background = background;
-  const fog = new THREE.Fog(background, 18, 46);
-  scene.fog = fog;
-  const sky = new THREE.HemisphereLight('#ffffff', '#3a2f28');
-  const sun = new THREE.DirectionalLight();
-  sun.position.set(5, 8, 4);
-  if (quality.shadowMapSize > 0) {
-    sun.castShadow = true;
-    sun.shadow.mapSize.setScalar(quality.shadowMapSize);
-    sun.shadow.normalBias = 0.03;
-    const { camera } = sun.shadow;
-    camera.left = camera.bottom = -9;
-    camera.right = camera.top = 9;
-    camera.far = 30;
-  }
-  scene.add(sky, sun, sun.target);
+  const decor = createDecor(context, physics);
+  const car = createCar(scene, physics, carAsset);
+  const { vehicle } = car;
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(ARENA, ARENA),
-    new THREE.MeshStandardMaterial({ color: '#4d5a70', roughness: 0.95 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  const grid = new THREE.GridHelper(ARENA, ARENA, '#8b9bb8', '#66748f');
-  grid.position.y = 0.01;
-  scene.add(ground, grid);
-  physics.add({
-    type: 'fixed',
-    collider: { shape: 'box', center: { x: 0, y: -0.5, z: 0 }, size: { x: ARENA, y: 1, z: ARENA } },
-  });
-
-  const addBlock = (size: THREE.Vector3, position: THREE.Vector3, tilt = 0) => {
-    const block = new THREE.Mesh(
-      new THREE.BoxGeometry(size.x, size.y, size.z).translate(0, size.y / 2, 0),
-      new THREE.MeshStandardMaterial({ color: '#7c8aa5', roughness: 0.9 }),
-    );
-    block.position.copy(position);
-    block.rotation.x = tilt;
-    block.castShadow = block.receiveShadow = true;
-    scene.add(block);
-    physics.add({ type: 'fixed', object: block, collider: { shape: 'box', center: { x: 0, y: size.y / 2, z: 0 }, size } });
-  };
-  addBlock(new THREE.Vector3(8, 2.4, 0.5), new THREE.Vector3(0, 0, -6)); // mur
-  addBlock(new THREE.Vector3(3, 0.3, 6), new THREE.Vector3(7, 0.5, -1), 0.3); // rampe
-
-  const beacon = new THREE.Mesh(
-    new THREE.TorusKnotGeometry(0.8, 0.28, 128, 20),
-    new THREE.MeshStandardMaterial({ color: '#ff9f43', roughness: 0.35, metalness: 0.1 }),
-  );
-  beacon.position.set(-5, 2, -2.5);
-  beacon.castShadow = true;
-  scene.add(beacon);
-
-  // Corps dynamiques
-  const crates: PhysicsBody[] = CRATES.map(([x, y, z, turn], index) => {
+  const crateHomes = CRATES.map(([x, level, z, turn]) => ({
+    position: new THREE.Vector3(x, groundAt(x, z) + 0.03 + level * CRATE, z),
+    rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn),
+  }));
+  const crates: PhysicsBody[] = crateHomes.map(({ position, rotation }, index) => {
     const object = index === 0 ? crateAsset.object : crateAsset.object.clone(true);
-    object.position.set(x, y, z);
-    object.rotation.y = turn;
+    object.position.copy(position);
+    object.quaternion.copy(rotation);
     scene.add(object);
     return physics.add({ type: 'dynamic', collider: crateAsset.collider, object, mass: 25 });
   });
-  const player = createPlayer(scene, physics, PLAYER_START);
 
+  let sinceImpact = Infinity;
   const thud = (speed: number) => {
-    if (speed < 2) return;
-    const strength = Math.min(1, speed / 12);
-    feel.audio.tone({ frequency: 90 + 60 * strength, endFrequency: 40, durationMs: 140, type: 'triangle', volume: strength });
+    const strength = Math.min(1, speed / 14);
+    feel.audio.tone({ frequency: 90 + 60 * strength, endFrequency: 40, durationMs: 160, type: 'triangle', volume: strength });
   };
-  for (const crate of crates) crate.onImpact(({ speed }) => thud(speed));
-  player.body.onImpact(({ speed }) => {
+  for (const crate of crates) crate.onImpact(({ speed }) => speed > 2 && thud(speed));
+  vehicle.body.onImpact(({ speed }) => {
+    const { minSpeed, hitstopMs, shakeIntensity, shakeMs } = config.current.impact;
+    if (speed < minSpeed || sinceImpact < IMPACT_PAUSE) return;
+    sinceImpact = 0;
     thud(speed);
-    if (speed > 9) feel.screenShake(Math.min(0.5, speed / 40), 200);
+    feel.hitstop(hitstopMs);
+    feel.screenShake(shakeIntensity * Math.min(1, speed / 20), shakeMs);
   });
 
   const rig = context.createCameraRig({
     mode: config.current.camera.mode,
-    target: () => ({ position: player.body.position, velocity: player.body.velocity, heading: player.heading }),
+    target: () => ({ position: vehicle.body.position, velocity: vehicle.body.velocity, heading: vehicle.heading }),
     obstacle: (origin, direction, max) => physics.raycast(origin, direction, max, { fixedOnly: true })?.distance ?? null,
   });
+  // Virages francs : la vue rejoint la voiture sans la perdre en dérapage.
+  rig.tune('chase', { height: 1.05, turnHz: 1.1, lookAhead: 0.03 });
+  rig.tune('tps', { height: 1.05 });
+  rig.tune('topdown', { lookAhead: 0.35 });
 
   let configuredMode = config.current.camera.mode;
-  config.watch(({ physics: { gravity }, camera, lighting, audio }) => {
+  config.watch(({ physics: { gravity }, car: tuning, camera, atmosphere: sky, image: look, dust, audio }) => {
     physics.gravity = gravity;
+    car.tune(tuning, dust.color);
     for (const mode of MODES) rig.tune(mode, camera[mode]);
     // Changer un autre réglage ne doit pas annuler la vue choisie au clavier.
     if (camera.mode !== configuredMode) rig.mode = configuredMode = camera.mode;
-    background.set(lighting.background);
-    fog.color.copy(background);
-    sky.color.set(lighting.skyColor);
-    sky.intensity = lighting.skyIntensity;
-    sun.color.set(lighting.sunColor);
-    sun.intensity = lighting.sunIntensity;
+    atmosphere.tune(sky);
+    image.tune(look);
     feel.audio.volume = audio.volume;
   });
 
-  const shock = () => {
-    const { force, radius, hitstopMs, shakeIntensity, shakeMs } = config.current.shock;
-    feel.hitstop(hitstopMs);
-    feel.screenShake(shakeIntensity, shakeMs);
-    feel.audio.tone({ frequency: 220, endFrequency: 45, durationMs: 260, type: 'sawtooth', volume: 0.6 });
-    for (const crate of crates) {
-      const away = new THREE.Vector3().subVectors(crate.position, player.body.position);
-      const distance = away.length();
-      if (distance > radius) continue;
-      const push = force * 25 * (1 - distance / radius); // 25 kg : `force` est donc une vitesse en m/s
-      away.setY(0).normalize().setY(0.6).normalize().multiplyScalar(push);
-      crate.applyImpulse(away);
-    }
-  };
   const reset = () => {
-    player.reset();
-    crates.forEach((crate, index) => {
-      const [x, y, z] = CRATES[index]!;
-      crate.teleport({ x, y, z });
-    });
+    car.reset();
+    decor.reset();
+    crates.forEach((crate, i) => crate.teleport(crateHomes[i]!.position, crateHomes[i]!.rotation));
     rig.snap();
   };
 
-  // État simulé du décor, séparé des objets 3D : le rendu interpole entre les deux derniers pas.
-  let time = 0;
-  let previousTime = 0;
-  const trace: number[] = [];
+  // Cinq secondes : accélération, choc dans les caisses, virage, dérapage au frein à main.
+  context.createAutoplay<DemoAction>({
+    seconds: 5,
+    passthrough: ['clip', 'mute'],
+    cues: [
+      { at: 0, press: ['chase'], move: { x: 0, y: 1 } },
+      { at: 2.25, move: { x: -0.25, y: 1 } },
+      { at: 2.75, move: { x: 0.2, y: 1 } },
+      { at: 3, move: { x: 0.05, y: 1 } },
+      { at: 3.25, move: { x: 0.4, y: 1 } },
+      { at: 3.5, move: { x: 0.45, y: 1 } },
+      { at: 3.75, move: { x: -0.2, y: 1 } },
+      { at: 4, move: { x: 0, y: 1 } },
+      { at: 4.3, move: { x: 0.7, y: 0.8 }, hold: ['handbrake'] },
+      { at: 4.75, move: { x: 1, y: 1 } },
+    ],
+    state: () => {
+      const { x, y, z } = vehicle.body.position;
+      return { x, y, z, heading: vehicle.heading, speed: vehicle.speed };
+    },
+  });
+
+  let sinceLook = Infinity;
+  const align = (dt: number) => {
+    const isLooking = input.look.x !== 0 || input.look.y !== 0;
+    sinceLook = isLooking ? 0 : sinceLook + dt;
+    if (rig.mode !== 'tps' || sinceLook < AUTO_ALIGN || Math.abs(vehicle.speed) < 3) return;
+    rig.look(-turnBetween(rig.yaw, vehicle.heading) * 2.2 * dt, 0);
+  };
 
   if (new URLSearchParams(location.search).has('debug')) {
     // Lu par `npm run verify` et pratique dans la console.
-    Object.assign(window, { __SANDBOX__: { player, crates, rig, physics, input, config, audio: feel.audio, trace } });
+    Object.assign(window, { __SANDBOX__: { vehicle, crates, posts: decor.posts, rig, physics, input, recorder, config, audio: feel.audio } });
   }
 
   return {
     update(dt) {
-      previousTime = time;
-      time += dt;
-      const falling = crates[0]!.position;
-      if (trace.length < TRACE_STEPS * 3) trace.push(falling.x, falling.y, falling.z);
-
+      sinceImpact += dt;
       for (const mode of MODES) if (input.wasPressed(mode)) rig.mode = mode;
       if (input.wasPressed('mute')) feel.audio.muted = !feel.audio.muted;
-      if (input.wasPressed('reset') || player.body.position.y < -15) reset();
+      if (input.wasPressed('clip')) recorder.toggle();
+      if (input.wasPressed('reset') || vehicle.body.position.y < -20) reset();
       const { sensitivity } = config.current.camera;
       rig.look(input.look.x * sensitivity, input.look.y * sensitivity);
+      align(dt);
 
-      player.update(
-        dt,
-        {
-          move: input.move,
-          jumpPressed: input.wasPressed('jump'),
-          jumpHeld: input.isDown('jump'),
-          cameraYaw: rig.yaw,
-          cameraMode: rig.mode,
-        },
-        config.current.player,
-        () => feel.audio.tone({ frequency: 260, endFrequency: 520, durationMs: 120, type: 'square', volume: 0.2 }),
-      );
-      if (input.wasPressed('shock')) shock();
-      hud.show(rig.mode, feel.audio.muted);
+      const throttle = input.move.y + Number(input.isDown('gas')) - Number(input.isDown('brake'));
+      car.update(dt, { throttle, steer: input.move.x, handbrake: input.isDown('handbrake') }, config.current.dust.opacity);
+      hud.show({ mode: rig.mode, muted: feel.audio.muted, recording: recorder.recording, speed: vehicle.speed });
     },
-    render(alpha) {
-      const t = THREE.MathUtils.lerp(previousTime, time, alpha);
-      beacon.rotation.set(t * 0.4, t * 0.8, 0);
-      player.render(alpha);
-      // Le soleil suit le joueur : ses ombres restent nettes partout dans l'arène.
-      sun.target.position.copy(player.body.object!.position);
-      sun.position.copy(sun.target.position).add({ x: 5, y: 8, z: 4 });
-    },
+    render: (alpha) => car.render(alpha),
   };
 }

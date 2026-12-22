@@ -101,6 +101,25 @@ export class AudioManager {
     oscillator.stop(end);
   }
 
+  /** @internal Copie du son du jeu, pour l'enregistrer. `null` si le son n'est pas encore autorisé. */
+  tap(): { readonly stream: MediaStream; release(): void } | null {
+    const [context, master] = [this.#context, this.#master];
+    if (!context || !master || context.state === 'closed') return null;
+    const output = new MediaStreamAudioDestinationNode(context);
+    master.connect(output);
+    // Sans aucun son en cours, la piste n'émettrait rien et `MediaRecorder` attendrait sans fin.
+    const silence = new ConstantSourceNode(context, { offset: 0 });
+    silence.connect(output);
+    silence.start();
+    return {
+      stream: output.stream,
+      release: () => {
+        silence.stop();
+        master.disconnect(output);
+      },
+    };
+  }
+
   dispose(): void {
     this.#abort.abort();
     this.#run((context) => context.close());

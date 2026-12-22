@@ -11,6 +11,8 @@ export { createConfig } from './config/config.ts';
 export type { Config } from './config/config.ts';
 export { ConfigError, field, parseConfig } from './config/schema.ts';
 export type { Infer, Schema } from './config/schema.ts';
+export type { ClipRecorder, ClipRecorderOptions } from './capture/clip-recorder.ts';
+export type { AutoplayCue, AutoplayOptions, AutoplaySummary } from './core/autoplay.ts';
 export { startEngine } from './core/engine.ts';
 export type {
   Engine,
@@ -39,8 +41,27 @@ export type {
   PhysicsOptions,
   RayHit,
   RayOptions,
+  TerrainOptions,
 } from './physics/physics.ts';
+export { VEHICLE_TUNING } from './physics/vehicle.ts';
+export type {
+  Vehicle,
+  VehicleControls,
+  VehicleOptions,
+  VehicleTuning,
+  VehicleWheel,
+} from './physics/vehicle.ts';
+export { createTerrainGeometry, splitTerrain } from './assets/terrain-geometry.ts';
+export type { TerrainShape } from './assets/terrain-geometry.ts';
+export { ATMOSPHERE_LOW_SUN } from './render/atmosphere.ts';
+export type { Atmosphere, AtmosphereSettings } from './render/atmosphere.ts';
+export { POST_PROCESS_DEFAULTS } from './render/post-process.ts';
+export type { PostProcess, PostProcessSettings } from './render/post-process.ts';
+export { Puffs } from './render/puffs.ts';
+export type { Puff, PuffsOptions } from './render/puffs.ts';
 export { registerServiceWorker } from './pwa/register.ts';
 
 /** Three.js (build WebGPU), réexporté pour que tous les jeux partagent la version du moteur. */
 export * as THREE from 'three/webgpu';
+/** Langage de shaders de Three.js, pour les matériaux propres à un jeu. */
+export * as TSL from 'three/tsl';

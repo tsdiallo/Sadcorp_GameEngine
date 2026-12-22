@@ -2,45 +2,13 @@
  * Génère l'asset de démonstration : une caisse de 1 m, matériaux PBR, deux niveaux de détail.
  * Résultat identique à chaque exécution. Face avant (+Z) : la plaque orange.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync, crc32 } from 'node:zlib';
-import { Document, NodeIO } from '@gltf-transform/core';
 import { BoxGeometry } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createAssetDocument, png } from './glb-builder.mjs';
 
 const OUT = fileURLToPath(new URL('../games/sandbox-demo/public/assets/crate.glb', import.meta.url));
 const TEXTURE_SIZE = 256;
-
-/** Encode des pixels RVB en PNG. */
-function png(size, pixel) {
-  const raw = Buffer.alloc(size * (size * 3 + 1));
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      raw.set(pixel(x / size, y / size), y * (size * 3 + 1) + 1 + x * 3);
-    }
-  }
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const out = Buffer.alloc(body.length + 8);
-    out.writeUInt32BE(data.length, 0);
-    body.copy(out, 4);
-    out.writeUInt32BE(crc32(body), body.length + 4);
-    return out;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
 
 /** Veines du bois, périodiques sur u et v pour un raccord invisible. Valeur dans [0, 1]. */
 function grain(u, v) {
@@ -107,11 +75,7 @@ function crateParts(box) {
   return { wood, metal, paint };
 }
 
-const document = new Document();
-document.getRoot().getAsset().generator = 'Sadcorp make-demo-asset';
-const buffer = document.createBuffer();
-const texture = (name, image) => document.createTexture(name).setMimeType('image/png').setImage(image);
-
+const { document, scene, texture, mesh, write } = createAssetDocument('Caisse');
 const materials = {
   wood: document
     .createMaterial('Bois')
@@ -130,37 +94,8 @@ const materials = {
     .setRoughnessFactor(0.45),
 };
 
-function meshFrom(name, parts) {
-  const mesh = document.createMesh(name);
-  for (const [material, geometries] of Object.entries(parts)) {
-    // RoundedBoxGeometry n'est pas indexée : on aligne les deux types de boîtes.
-    const geometry = mergeVertices(
-      mergeGeometries(geometries.map((item) => (item.index ? item.toNonIndexed() : item))),
-    );
-    const toAccessor = (type, array) =>
-      document.createAccessor().setType(type).setArray(array).setBuffer(buffer);
-    const accessor = (attribute, type) =>
-      toAccessor(type, new Float32Array(geometry.getAttribute(attribute).array));
-    mesh.addPrimitive(
-      document
-        .createPrimitive()
-        .setIndices(toAccessor('SCALAR', new Uint16Array(geometry.index.array)))
-        .setAttribute('POSITION', accessor('position', 'VEC3'))
-        .setAttribute('NORMAL', accessor('normal', 'VEC3'))
-        .setAttribute('TEXCOORD_0', accessor('uv', 'VEC2'))
-        .setMaterial(materials[material]),
-    );
-  }
-  return mesh;
-}
-
-const scene = document.createScene('Caisse');
-document.getRoot().setDefaultScene(scene);
 for (const [level, box] of [rounded, plain].entries()) {
   const name = `Caisse_LOD${level}`;
-  scene.addChild(document.createNode(name).setMesh(meshFrom(name, crateParts(box))));
+  scene.addChild(document.createNode(name).setMesh(mesh(name, crateParts(box), materials)));
 }
-
-mkdirSync(dirname(OUT), { recursive: true });
-writeFileSync(OUT, await new NodeIO().writeBinary(document));
-console.log(OUT);
+await write(OUT);

@@ -6,12 +6,13 @@
  * les machines : le FPS affiché ici ne dit rien des performances sur un vrai GPU.
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { AUTOPLAY_SCREENS, readAutoplay } from './autoplay.mjs';
 import { openInStudio, photograph, renderContactSheet, startStudioServer } from './contact-sheet.mjs';
 import { assert, WEBGPU_ARGS } from './lib.mjs';
 
@@ -23,7 +24,10 @@ const OUT = join(ROOT, 'artifacts', 'verify');
 const DEMO_ASSET = join(ROOT, 'games', 'sandbox-demo', 'public', 'assets', 'crate.glb');
 const STEP_MS = 1000 / 60;
 const DESKTOP = { width: 1280, height: 800 };
-const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const PHONE = AUTOPLAY_SCREENS.mobile;
+/** Sans GPU, seule une petite image tient les 100 ms par image au-delà desquels le moteur ralentit le temps. */
+const TINY = { width: 120, height: 68 };
+const SMALL = { width: 480, height: 270 };
 
 /** Ouvre une page dans un profil neuf et échoue à la moindre erreur console, page ou réseau. */
 async function scenario(name, { initScript, ...options }, run) {
@@ -31,7 +35,7 @@ async function scenario(name, { initScript, ...options }, run) {
   const profile = mkdtempSync(join(tmpdir(), 'verify-'));
   const context = await chromium.launchPersistentContext(profile, {
     args: WEBGPU_ARGS,
-    viewport: { width: 960, height: 540 },
+    viewport: SMALL,
     ...options,
   });
   try {
@@ -67,7 +71,7 @@ async function scenario(name, { initScript, ...options }, run) {
 async function openGame(page, url, query = '') {
   await page.goto(`${url}?debug${query}`);
   await page
-    .waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 30, null, { timeout: 20_000 })
+    .waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 30, null, { timeout: 45_000 })
     .catch(async () => {
       const text = await page.locator('#app').innerText();
       throw new Error(`Le jeu n'a pas démarré. Contenu affiché : ${text}`);
@@ -75,7 +79,7 @@ async function openGame(page, url, query = '') {
 }
 
 /** Mesure la cadence sur l'horloge du navigateur et contrôle qu'aucun temps ne disparaît. */
-async function measureSimulation(page, durationMs = 3000) {
+async function measureSimulation(page, { durationMs = 3000, allowSlow = false } = {}) {
   const sample = await page.evaluate(
     (duration) =>
       new Promise((done) => {
@@ -105,10 +109,10 @@ async function measureSimulation(page, durationMs = 3000) {
   const fps = (sample.frames * 1000) / sample.elapsed;
   assert(Math.abs(hz - 60) <= 2, `Simulation à ${hz.toFixed(1)} Hz au lieu de 60`);
   assert(
-    sample.dropped < sample.elapsed * 0.1,
+    allowSlow || sample.dropped < sample.elapsed * 0.1,
     `${sample.dropped.toFixed(0)} ms perdues par le clamp : machine trop lente pour conclure`,
   );
-  assert(sample.steps * STEP_MS > sample.elapsed * 0.85, 'Simulation en retard sur le temps réel');
+  assert(allowSlow || sample.steps * STEP_MS > sample.elapsed * 0.85, 'Simulation en retard sur le temps réel');
   return `simulation à ${hz.toFixed(1)} Hz pour un rendu à ${fps.toFixed(0)} FPS`;
 }
 
@@ -153,16 +157,60 @@ async function waitSteps(page, count) {
 }
 
 const press = (page, action) => page.evaluate((name) => window.__SANDBOX__.input.press(name), action);
-const playerPosition = (page) =>
+const readCar = (page) =>
   page.evaluate(() => {
-    const { x, y, z } = window.__SANDBOX__.player.body.position;
-    return { x, y, z };
+    const { vehicle } = window.__SANDBOX__;
+    const { x, y, z } = vehicle.body.position;
+    return { x, y, z, speed: vehicle.speed, heading: vehicle.heading, braking: vehicle.isBraking };
   });
 
-/** Trajectoire de la caisse lâchée au démarrage : x, y, z à chaque pas. */
-async function readTrajectory(page) {
-  await page.waitForFunction(() => window.__SANDBOX__.trace.length >= 540, null, { timeout: 20_000 });
-  return page.evaluate(() => window.__SANDBOX__.trace);
+/** Contrôle que les éléments d'interface visibles tiennent à l'écran sans se recouvrir. */
+async function assertTidyHud(page) {
+  const boxes = await page.evaluate(() => {
+    const selector =
+      '#app output, .status, .help, .hud button, [data-engine-autoplay], [data-engine-clip], [data-engine-stick], [data-engine-action]';
+    return [...document.querySelectorAll(selector)]
+      .filter((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+      .map((element) => {
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        return { name: (element.textContent.trim() || element.className || 'joystick').slice(0, 24), left, top, right, bottom };
+      });
+  });
+  const { width, height } = page.viewportSize();
+  for (const [i, a] of boxes.entries()) {
+    assert(a.left >= 0 && a.top >= 0 && a.right <= width && a.bottom <= height, `« ${a.name} » dépasse de l'écran`);
+    for (const b of boxes.slice(i + 1)) {
+      const overlaps = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      assert(!overlaps, `« ${a.name} » recouvre « ${b.name} »`);
+    }
+  }
+  return boxes.length;
+}
+
+/** Relit un clip comme le ferait un lecteur vidéo : durée, dimensions, image non noire, piste son. */
+function inspectClip(page, path) {
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const video = document.createElement('video');
+    video.muted = true;
+    video.src = URL.createObjectURL(new Blob([bytes]));
+    const event = (name) =>
+      new Promise((done, fail) => {
+        video.addEventListener(name, done, { once: true });
+        video.addEventListener('error', () => fail(new Error(`Clip illisible : ${video.error?.message}`)), { once: true });
+      });
+    await event('loadeddata');
+    const { duration, videoWidth: width, videoHeight: height } = video;
+    video.currentTime = duration * 0.8;
+    await event('seeked');
+    const context2d = new OffscreenCanvas(width, height).getContext('2d');
+    context2d.drawImage(video, 0, 0);
+    const { data } = context2d.getImageData(0, 0, width, height);
+    let light = 0;
+    for (let i = 0; i < data.length; i += 4) light += (data[i] + data[i + 1] + data[i + 2]) / 3;
+    const sounds = video.captureStream().getAudioTracks().length;
+    return { duration, width, height, light: light / (data.length / 4), sounds };
+  }, readFileSync(path).toString('base64'));
 }
 
 async function assertAllDifferent(page, images, minRatio, label) {
@@ -199,16 +247,15 @@ try {
   cpSync(join(ROOT, 'games', GAME), GAME_COPY, { recursive: true });
   studioServer = await startStudioServer(GAME_COPY);
 
-  let trajectory;
-  await scenario('Jeu avec WebGPU (PC 1280×800)', {}, async (page) => {
+  await scenario('Jeu avec WebGPU', { viewport: TINY }, async (page) => {
     await openGame(page, url);
-    // Cadence mesurée en 960×540 : sans GPU, une image plus grande dépasse la limite de 100 ms.
     const details = [await measureSimulation(page)];
     await page.setViewportSize(DESKTOP);
     await waitSteps(page, 10);
 
     const first = await page.screenshot({ path: capture('') });
-    await page.waitForTimeout(500);
+    if (IS_DEMO) await page.keyboard.down('ArrowUp');
+    await waitSteps(page, 30);
     const { colors, changedRatio } = await comparePixels(page, first, await page.screenshot());
     assert(colors > 200, `Image presque unie (${colors} couleurs) : la scène n'est pas rendue`);
     assert(changedRatio > 0.005, "L'image ne change pas : la scène n'est pas animée");
@@ -220,33 +267,46 @@ try {
     }));
     assert(/^\d+ FPS/.test(counter), `Compteur FPS inattendu : « ${counter} »`);
     details.push(`palier « ${tier} », compteur « ${counter} »`);
-    if (!IS_DEMO) return details;
-    trajectory = await readTrajectory(page);
-    const height = trajectory.filter((_, i) => i % 3 === 1);
-    assert(height[0] === 5 && height.at(-1) < 2, `La caisse n'est pas tombée : ${height[0]} → ${height.at(-1)} m`);
-    assert(height.at(-1) > 0.5, `La caisse n'a pas été retenue par la pile : ${height.at(-1)} m`);
-    details.push(`caisse lâchée à 5 m, posée sur la pile à ${height.at(-1).toFixed(2)} m`);
     return details;
   });
 
-  await scenario(
-    'Rendu bridé à 20 FPS',
-    {
-      initScript: () => {
-        const native = window.requestAnimationFrame.bind(window);
-        window.requestAnimationFrame = (callback) => setTimeout(() => native(callback), 40);
+  /** Résumés du pilote automatique : tous doivent finir exactement au même endroit. */
+  const autoplays = {};
+  const autoplay = (name, options) => () =>
+    scenario(`Pilote automatique /?auto=1 (${name})`, options, async (page) => {
+      await page.goto(`${url}?auto=1`);
+      // Le joueur appuie partout : le pilote doit l'ignorer.
+      await page.keyboard.down('ArrowLeft');
+      const summary = await readAutoplay(page);
+      autoplays[name] = summary;
+      const shot = await page.screenshot({ path: capture(`-auto-${name}`) });
+      assert(summary.consoleErrors === 0, `${summary.consoleErrors} erreur(s) comptée(s) par le jeu`);
+      assert(summary.steps - summary.frozenSteps === 300, `${summary.steps - summary.frozenSteps} pas au lieu de 300`);
+      const { colors } = await comparePixels(page, shot, shot);
+      assert(colors > 200, `Image presque unie (${colors} couleurs)`);
+      const tidy = name === 'petite-image' ? 0 : await assertTidyHud(page);
+      return [
+        `300 pas joués, FPS médian ${summary.medianFps} sans GPU, palier « ${summary.tier} »`,
+        `voiture arrivée en x ${summary.state.x.toFixed(2)}, z ${summary.state.z.toFixed(2)} à ${(summary.state.speed * 3.6).toFixed(0)} km/h`,
+        ...(tidy ? [`${tidy} éléments d'interface sans recouvrement`] : []),
+      ];
+    });
+
+  const throttled = () =>
+    scenario(
+      'Rendu bridé',
+      {
+        viewport: TINY,
+        initScript: () => {
+          const native = window.requestAnimationFrame.bind(window);
+          window.requestAnimationFrame = (callback) => setTimeout(() => native(callback), 40);
+        },
       },
-    },
-    async (page) => {
-      await openGame(page, url);
-      const cadence = await measureSimulation(page);
-      if (!IS_DEMO) return [cadence];
-      const slow = await readTrajectory(page);
-      const gap = slow.findIndex((value, i) => value !== trajectory[i]);
-      assert(gap === -1, `Trajectoire différente au pas ${Math.floor(gap / 3)} : ${slow[gap]} au lieu de ${trajectory[gap]}`);
-      return [cadence, `${slow.length / 3} pas de physique identiques au bit près à ceux du plein framerate`];
-    },
-  );
+      async (page) => {
+        await openGame(page, url);
+        return [await measureSimulation(page, { allowSlow: true })];
+      },
+    );
 
   const highTier = () => scenario(
     'Palier « high » sur un écran de densité 3',
@@ -346,103 +406,191 @@ try {
     ];
   });
 
-  const controls = () => scenario(
-    'Commandes, caméras et ressenti (PC 1280×800)',
-    { viewport: DESKTOP },
-    async (page, context) => {
-      await openGame(page, url, '&quality=low');
-      const cdp = await context.newCDPSession(page);
-      // Événements bruts : `code` est la position de la touche, `key` ce qui y est imprimé.
-      const key = (type, [code, text]) => cdp.send('Input.dispatchKeyEvent', { type, code, key: text });
-      const LAYOUTS = {
-        'ZQSD (AZERTY)': [['KeyW', 'z'], ['KeyA', 'q'], ['KeyS', 's'], ['KeyD', 'd']],
-        'WASD (QWERTY)': [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyD', 'd']],
-        flèches: ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].map((name) => [name, name]),
-      };
-      const results = {};
-      for (const [name, keys] of Object.entries(LAYOUTS)) {
-        results[name] = [];
-        for (const pair of keys) {
-          await press(page, 'reset');
-          await waitSteps(page, 6);
-          const from = await playerPosition(page);
-          await key('keyDown', pair);
-          await waitSteps(page, 14);
-          await key('keyUp', pair);
-          const to = await playerPosition(page);
-          results[name].push([Math.sign(Math.round(to.x - from.x)), Math.sign(Math.round(to.z - from.z))]);
+  const readable = () => scenario('Lisibilité de la voiture (palier medium)', {}, async (page) => {
+    await openGame(page, url, '&quality=medium');
+    // Les balises et caisses dorment, la voiture est arrêtée : seule sa présence change l'image.
+    await page.evaluate(() => {
+      for (const name of ['.hud', '.status', '.help', 'output']) document.querySelector(name).style.display = 'none';
+    });
+    await waitSteps(page, 30);
+    const shown = await page.screenshot({ path: capture('-medium') });
+    await page.evaluate(() => {
+      window.__SANDBOX__.vehicle.body.object.visible = false;
+    });
+    await waitSteps(page, 12);
+    const hidden = await page.screenshot();
+    const { contrast, area, black } = await page.evaluate(
+      async (images) => {
+        const [a, b] = await Promise.all(
+          images.map(async (base64) => {
+            const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+            const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+            const context2d = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+            context2d.drawImage(bitmap, 0, 0);
+            return context2d.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          }),
+        );
+        let [sum, count, dark] = [0, 0, 0];
+        for (let i = 0; i < a.length; i += 4) {
+          const delta = Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2]);
+          if (delta > 24) {
+            sum += delta;
+            count += 1;
+          }
+          if (Math.max(a[i], a[i + 1], a[i + 2]) < 12) dark += 1;
         }
+        const pixels = a.length / 4;
+        return { contrast: sum / count, area: count / pixels, black: dark / pixels };
+      },
+      [shown.toString('base64'), hidden.toString('base64')],
+    );
+    const percent = (ratio) => `${(ratio * 100).toFixed(1)} %`;
+    assert(area > 0.03, `Voiture presque invisible : ${percent(area)} de l'image`);
+    assert(contrast > 60, `Voiture trop proche du décor : écart moyen de ${contrast.toFixed(0)} sur 441`);
+    assert(black < 0.02, `Ombres bouchées : ${percent(black)} de pixels noirs`);
+    return [
+      `silhouette : ${percent(area)} de l'image, écart moyen de ${contrast.toFixed(0)} avec le décor`,
+      `${percent(black)} de pixels noirs`,
+    ];
+  });
+
+  const clip = () => scenario('Clip vidéo sur la touche C', {}, async (page) => {
+    await openGame(page, url, '&quality=low');
+    await page.keyboard.down('ArrowUp');
+    const indicator = page.locator('[data-engine-clip]');
+    const save = async (trigger, suffix) => {
+      const waiting = page.waitForEvent('download', { timeout: 30_000 });
+      await trigger();
+      const download = await waiting;
+      assert(/^sandbox-demo-.+\.webm$/.test(download.suggestedFilename()), `Nom inattendu : ${download.suggestedFilename()}`);
+      const path = join(OUT, `${GAME}${suffix}.webm`);
+      await download.saveAs(path);
+      captures.push(relative(ROOT, path));
+      return { ...(await inspectClip(page, path)), size: statSync(path).size };
+    };
+
+    await page.keyboard.press('c');
+    await indicator.filter({ hasText: /REC \d/ }).waitFor({ timeout: 5000 });
+    const before = await page.evaluate(() => window.__ENGINE__.stats.steps);
+    const full = await save(async () => {
+      await page.waitForTimeout(2000);
+      await assertTidyHud(page);
+      await page.screenshot({ path: capture('-rec') });
+    }, '-clip');
+    const steps = (await page.evaluate(() => window.__ENGINE__.stats.steps)) - before;
+    assert(full.duration > 9.5 && full.duration < 11, `Clip de ${full.duration} s au lieu de 10`);
+    assert(full.width === SMALL.width && full.height === SMALL.height, `Clip en ${full.width}×${full.height}`);
+    assert(full.light > 20, 'Clip noir');
+    assert(full.sounds === 1, 'Clip sans piste son');
+    assert(steps > 100, `La simulation s'est arrêtée pendant l'enregistrement (${steps} pas)`);
+
+    await page.keyboard.press('c');
+    await indicator.filter({ hasText: /REC 2/ }).waitFor({ timeout: 8000 });
+    const short = await save(() => page.keyboard.press('c'), '-clip-court');
+    assert(short.duration > 1.8 && short.duration < 4, `Arrêt manuel : clip de ${short.duration} s`);
+    await indicator.filter({ hasText: /enregistré/ }).waitFor({ timeout: 5000 });
+    return [
+      `arrêt automatique : ${full.duration.toFixed(2)} s, ${full.width}×${full.height}, image et son, ${(full.size / 1e6).toFixed(1)} Mo`,
+      `arrêt manuel : ${short.duration.toFixed(2)} s`,
+      `jeu actif pendant l'enregistrement (${steps} pas)`,
+    ];
+  });
+
+  const controls = () => scenario('Commandes, caméras et ressenti', {}, async (page, context) => {
+    await openGame(page, url, '&quality=low');
+    const cdp = await context.newCDPSession(page);
+    // Événements bruts : `code` est la position de la touche, `key` ce qui y est imprimé.
+    const key = (type, [code, text]) => cdp.send('Input.dispatchKeyEvent', { type, code, key: text });
+    const LAYOUTS = {
+      'ZQSD (AZERTY)': [['KeyW', 'z'], ['KeyA', 'q'], ['KeyS', 's'], ['KeyD', 'd']],
+      'WASD (QWERTY)': [['KeyW', 'w'], ['KeyA', 'a'], ['KeyS', 's'], ['KeyD', 'd']],
+      flèches: ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].map((name) => [name, name]),
+    };
+    const start = await readCar(page);
+    for (const [name, [up, left, down, right]] of Object.entries(LAYOUTS)) {
+      const results = [];
+      for (const keys of [[up], [down], [up, left], [up, right]]) {
+        await press(page, 'reset');
+        await waitSteps(page, 2);
+        for (const pair of keys) await key('keyDown', pair);
+        await waitSteps(page, 40);
+        for (const pair of keys) await key('keyUp', pair);
+        const car = await readCar(page);
+        results.push([Math.sign(Math.round(car.z - start.z)), Math.sign(Math.round(car.heading * 20))]);
       }
-      const expected = JSON.stringify([[0, -1], [-1, 0], [0, 1], [1, 0]]);
-      for (const [name, moves] of Object.entries(results)) {
-        assert(JSON.stringify(moves) === expected, `${name} : déplacements ${JSON.stringify(moves)} au lieu de ${expected}`);
+      // Avancer, reculer, tourner à gauche (cap positif), tourner à droite.
+      const expected = JSON.stringify([[1, 0], [-1, 0], [1, 1], [1, -1]]);
+      assert(JSON.stringify(results) === expected, `${name} : ${JSON.stringify(results)} au lieu de ${expected}`);
+    }
+
+    await key('keyDown', ['Space', ' ']);
+    await waitSteps(page, 6);
+    assert((await readCar(page)).braking, 'Frein à main sans effet');
+    await key('keyUp', ['Space', ' ']);
+
+    await press(page, 'reset');
+    await page.setViewportSize(DESKTOP);
+    const shots = [];
+    for (const [digit, printed, mode] of [['Digit1', '&', 'tps'], ['Digit2', 'é', 'topdown'], ['Digit3', '"', 'chase']]) {
+      await key('keyDown', [digit, printed]);
+      await key('keyUp', [digit, printed]);
+      await waitSteps(page, 80);
+      const active = await page.evaluate(() => window.__SANDBOX__.rig.mode);
+      assert(active === mode, `Touche ${digit} : caméra « ${active} » au lieu de « ${mode} »`);
+      shots.push(await page.screenshot({ path: capture(`-camera-${mode}`) }));
+    }
+    // Les vues 1 et 3 partent du même point derrière la voiture : l'écart vient du cadrage.
+    await assertAllDifferent(page, shots, 0.05, 'caméras');
+    const hudParts = await assertTidyHud(page);
+    await page.setViewportSize(SMALL);
+
+    // Choc : la simulation se fige pendant que l'image continue de trembler.
+    const shock = await page.evaluate(async () => {
+      const { vehicle, crates } = window.__SANDBOX__;
+      const crate = crates[0].position;
+      const frozenBefore = window.__ENGINE__.stats.frozenSteps;
+      vehicle.body.teleport({ x: crate.x, y: crate.y + 0.05, z: crate.z - 6 });
+      vehicle.body.setVelocity({ x: 0, y: 0, z: 18 });
+      let fastest = 0;
+      for (let i = 0; i < 25; i += 1) {
+        await new Promise(requestAnimationFrame);
+        for (const { velocity: { x, y, z } } of crates) fastest = Math.max(fastest, Math.hypot(x, y, z));
       }
+      return { fastest, frozen: window.__ENGINE__.stats.frozenSteps - frozenBefore };
+    });
+    assert(shock.frozen >= 3 && shock.frozen % 3 === 0, `Hitstop de ${shock.frozen} pas au lieu de 3 par choc (50 ms)`);
+    assert(shock.fastest > 4, `Choc sans effet : ${JSON.stringify(shock)}`);
 
-      await press(page, 'reset');
-      await waitSteps(page, 30);
-      const shots = [];
-      for (const [digit, printed, mode] of [['Digit1', '&', 'tps'], ['Digit2', 'é', 'topdown'], ['Digit3', '"', 'chase']]) {
-        await key('keyDown', [digit, printed]);
-        await key('keyUp', [digit, printed]);
-        await waitSteps(page, 80);
-        const active = await page.evaluate(() => window.__SANDBOX__.rig.mode);
-        assert(active === mode, `Touche ${digit} : caméra « ${active} » au lieu de « ${mode} »`);
-        shots.push(await page.screenshot({ path: capture(`-camera-${mode}`) }));
-      }
-      await assertAllDifferent(page, shots, 0.1, 'caméras');
+    // Le son ne démarre qu'après un vrai geste ; les événements CDP ci-dessus en sont.
+    await page.getByRole('button', { name: 'Couper ou remettre le son' }).click();
+    await waitSteps(page, 10);
+    const audio = await page.evaluate(() => {
+      const { unlocked, muted, volume } = window.__SANDBOX__.audio;
+      return { unlocked, muted, volume };
+    });
+    assert(audio.unlocked && audio.muted && audio.volume === 0.6, `Audio inattendu : ${JSON.stringify(audio)}`);
 
-      // Choc : la simulation se fige pendant que l'image continue de trembler.
-      const shock = await page.evaluate(async () => {
-        const { player, crates } = window.__SANDBOX__;
-        player.body.teleport({ x: 0, y: 0.02, z: 2 });
-        await new Promise((done) => setTimeout(done, 400));
-        const speed = () => Math.max(...crates.map(({ velocity: { x, y, z } }) => Math.hypot(x, y, z)));
-        const before = { frozen: window.__ENGINE__.stats.frozenSteps, speed: speed() };
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f' }));
-        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF', key: 'f' }));
-        let fastest = 0;
-        for (let i = 0; i < 12; i += 1) {
-          await new Promise(requestAnimationFrame);
-          fastest = Math.max(fastest, speed());
-        }
-        return { before, fastest, frozen: window.__ENGINE__.stats.frozenSteps - before.frozen };
-      });
-      assert(shock.frozen === 3, `Hitstop de ${shock.frozen} pas au lieu de 3 (50 ms)`);
-      assert(shock.before.speed < 0.5 && shock.fastest > 2, `Choc sans effet : ${JSON.stringify(shock)}`);
+    // Manette simulée, au format « standard » de la Gamepad API : gâchette droite et stick à droite.
+    await press(page, 'reset');
+    await waitSteps(page, 6);
+    await page.evaluate(() => {
+      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 7, touched: i === 7, value: Number(i === 7) }));
+      const pad = { connected: true, mapping: 'standard', axes: [1, 0, 0, 0], buttons };
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad, null, null, null] });
+    });
+    await waitSteps(page, 50);
+    const padded = await readCar(page);
+    assert(padded.speed > 3 && padded.heading < -0.1, `Manette sans effet : ${JSON.stringify(padded)}`);
 
-      // Le son ne démarre qu'après un vrai geste ; les événements CDP ci-dessus en sont.
-      const button = page.getByRole('button', { name: 'Couper ou remettre le son' });
-      await button.click();
-      await waitSteps(page, 10);
-      const audio = await page.evaluate(() => {
-        const { unlocked, muted, volume } = window.__SANDBOX__.audio;
-        return { unlocked, muted, volume };
-      });
-      assert(audio.unlocked && audio.muted && audio.volume === 0.6, `Audio inattendu : ${JSON.stringify(audio)}`);
-
-      // Manette simulée, au format « standard » de la Gamepad API.
-      await press(page, 'reset');
-      await press(page, 'tps');
-      await waitSteps(page, 20);
-      const start = await playerPosition(page);
-      await page.evaluate(() => {
-        const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
-        const pad = { connected: true, mapping: 'standard', axes: [1, 0, 0, 0], buttons };
-        Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad, null, null, null] });
-      });
-      await waitSteps(page, 30);
-      const moved = (await playerPosition(page)).x - start.x;
-      assert(moved > 0.8, `Stick de manette sans effet (${moved.toFixed(2)} m)`);
-
-      return [
-        'ZQSD, WASD et flèches donnent les mêmes déplacements',
-        'caméras 1, 2 et 3 distinctes, y compris sans Maj sur AZERTY',
-        `choc : hitstop de ${shock.frozen} pas, caisses projetées à ${shock.fastest.toFixed(1)} m/s`,
-        'son débloqué au premier geste, coupure active',
-        `manette simulée : déplacement de ${moved.toFixed(1)} m`,
-      ];
-    },
-  );
+    return [
+      'ZQSD, WASD et flèches conduisent pareil, frein à main sur Espace',
+      'caméras 1, 2 et 3 distinctes, y compris sans Maj sur AZERTY',
+      `${hudParts} éléments d'interface sans recouvrement en 1280×800`,
+      `choc : hitstop de 3 pas, caisses projetées à ${shock.fastest.toFixed(1)} m/s`,
+      'son débloqué au premier geste, coupure active',
+      `manette simulée : ${(padded.speed * 3.6).toFixed(0)} km/h en virage`,
+    ];
+  });
 
   const phone = () => scenario('Tactile (mobile 390×844)', PHONE, async (page, context) => {
     await openGame(page, url, '&quality=low');
@@ -466,25 +614,22 @@ try {
     };
     await assertClean('au démarrage');
 
-    // Joystick poussé vers le haut, puis saut du second doigt sans lâcher.
-    const from = await playerPosition(page);
+    // Joystick poussé vers le haut, puis frein à main du second doigt sans lâcher.
+    const from = await readCar(page);
     await touch('touchStart', [90, 700]);
     for (const y of [680, 660, 640]) await touch('touchMove', [90, y]);
-    await waitSteps(page, 25);
+    await waitSteps(page, 40);
     await page.screenshot({ path: capture('-mobile') });
-    const jump = await page.locator('[data-engine-action=jump]').boundingBox();
-    assert(jump && jump.x + jump.width <= 390 && jump.y + jump.height <= 844, 'Bouton « Saut » hors écran');
-    const second = [jump.x + jump.width / 2, jump.y + jump.height / 2];
-    await touch('touchStart', [90, 640], second);
-    let highest = 0;
-    for (let i = 0; i < 12; i += 1) {
-      await waitSteps(page, 2);
-      highest = Math.max(highest, (await playerPosition(page)).y);
-    }
+    const moving = await readCar(page);
+    const brake = await page.locator('[data-engine-action=handbrake]').boundingBox();
+    await touch('touchStart', [90, 640], [brake.x + brake.width / 2, brake.y + brake.height / 2]);
+    await waitSteps(page, 8);
+    const braked = await readCar(page);
     await touch('touchEnd');
-    const to = await playerPosition(page);
-    assert(to.z < from.z - 1, `Joystick sans effet : z ${from.z.toFixed(2)} → ${to.z.toFixed(2)}`);
-    assert(highest > 0.4, `Bouton « Saut » sans effet (hauteur ${highest.toFixed(2)} m)`);
+    assert(moving.z > from.z + 1, `Joystick sans effet : z ${from.z.toFixed(2)} → ${moving.z.toFixed(2)}`);
+    assert(braked.braking && !moving.braking, 'Bouton « Frein » sans effet');
+    await waitSteps(page, 6); // Le joystick revient à sa place.
+    const hudParts = await assertTidyHud(page);
     await assertClean('après le joystick');
 
     // Gestes qui font défiler, zoomer ou recharger une page ordinaire.
@@ -507,9 +652,17 @@ try {
     await waitSteps(page, 90);
     assert((await page.evaluate(() => window.__SANDBOX__.rig.mode)) === 'topdown', 'Bouton de caméra sans effet');
     assert(await page.evaluate(() => window.__SANDBOX__.audio.unlocked), 'Son non débloqué au doigt');
+    await page.getByRole('button', { name: 'Enregistrer un clip' }).tap();
+    await page.locator('[data-engine-clip=recording]').waitFor({ timeout: 5000 });
+    await assertTidyHud(page);
+    const download = page.waitForEvent('download', { timeout: 10_000 });
+    await page.getByRole('button', { name: 'Enregistrer un clip' }).tap();
+    await download;
     await page.screenshot({ path: capture('-mobile-dessus') });
     return [
-      `joystick et saut simultanés : ${(from.z - to.z).toFixed(1)} m parcourus, saut à ${highest.toFixed(1)} m`,
+      `joystick et frein à main simultanés : ${(moving.speed * 3.6).toFixed(0)} km/h atteints`,
+      `${hudParts} éléments d'interface sans recouvrement en 390×844`,
+      'clip lancé au doigt par le bouton discret',
       'aucun défilement ni zoom après glissement, pincement et double appui',
       'boutons de caméra utilisables et son débloqué au doigt',
     ];
@@ -533,8 +686,9 @@ try {
     const started = Date.now();
     save((next) => {
       next.physics.gravity = -3;
-      next.lighting.background = '#c2410c';
-      next.camera.tps.distance = 14;
+      next.atmosphere.sunElevation = 60;
+      next.atmosphere.sunAzimuth = 200;
+      next.camera.chase.distance = 14;
     });
     await page.waitForFunction(() => window.__SANDBOX__.physics.gravity === -3, null, { timeout: 10_000 });
     const delay = Date.now() - started;
@@ -551,11 +705,11 @@ try {
     assert(kept === -3, `Une erreur de saisie a changé la gravité : ${kept}`);
 
     writeFileSync(file, original);
-    await page.waitForFunction(() => window.__SANDBOX__.physics.gravity === -24, null, { timeout: 10_000 });
+    await page.waitForFunction(() => window.__SANDBOX__.physics.gravity === -14, null, { timeout: 10_000 });
     assert((await problem.count()) === 0, "Le message d'erreur reste affiché après correction");
     assert(await page.evaluate(() => window.__samepage === true), 'La page a été rechargée');
     return [
-      `gravité, fond et caméra appliqués en ${delay} ms, sans rechargement`,
+      `gravité, soleil et caméra appliqués en ${delay} ms, sans rechargement`,
       'erreurs de saisie signalées, dernières valeurs valides conservées',
     ];
   });
@@ -566,7 +720,23 @@ try {
     const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason.message] : []));
     if (failures.length) throw new Error(failures.join('\n  '));
   };
+  await throttled();
   await together([highTier, deviceLoss, ...unsupported]);
+  if (IS_DEMO) {
+    await together([
+      autoplay('desktop', { viewport: DESKTOP }),
+      autoplay('mobile', PHONE),
+      autoplay('petite-image', { viewport: TINY }),
+    ]);
+    const states = Object.entries(autoplays).map(([name, { state }]) => [name, JSON.stringify(state)]);
+    for (const [name, state] of states) {
+      assert(state === states[0][1], `Pilote automatique non reproductible : ${name} finit en ${state}, pas en ${states[0][1]}`);
+    }
+    console.log(`\n  ✓ ${states.length} passages à des cadences différentes, même état final au bit près`);
+    writeFileSync(join(OUT, 'autoplay.json'), `${JSON.stringify(autoplays, null, 2)}\n`);
+    // Seul : l'enregistrement se fait en temps réel et souffrirait d'une machine chargée.
+    await clip();
+  }
 
   // En dernier : ce scénario arrête le serveur pour prouver le fonctionnement hors ligne.
   // Chromium complet obligatoire : le « headless shell » par défaut ne signale jamais aucun
@@ -599,7 +769,7 @@ try {
     await openGame(page, url);
     return ["installation proposée par le navigateur (beforeinstallprompt)", 'le jeu redémarre serveur coupé'];
   });
-  if (IS_DEMO) await together([controls, phone, hotReload]);
+  if (IS_DEMO) await together([controls, phone, hotReload, readable]);
   await together([pwa, studio]);
 
   console.log(`\n✓ Vérification réussie\n  Captures :\n    ${captures.join('\n    ')}`);
