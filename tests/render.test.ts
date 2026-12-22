@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzePanorama } from '../engine/assets/load-hdri.ts';
+import { keptHorizon } from '../engine/render/atmosphere.ts';
 import { QUALITY_PRESETS } from '../engine/gpu/quality.ts';
 import { bakeSurface, type SurfaceKind } from '../engine/render/surface-maps.ts';
 
@@ -60,5 +61,23 @@ describe('paliers de rendu', () => {
       expect(medium[key]).toBeLessThan(high[key]);
     }
     expect([low.postProcess, medium.postProcess, high.postProcess]).toEqual([false, true, true]);
+  });
+});
+
+describe('keptHorizon', () => {
+  const degrees = (value: number) => (value * Math.PI) / 180;
+
+  it("garde les arbres de l'horizon à leur taille quand le soleil est relevé", () => {
+    const kept = keptHorizon(degrees(58), degrees(10));
+    expect(kept).toBeGreaterThan(degrees(3.2)); // cime des arbres de quarry_01
+    expect(kept).toBeLessThan(degrees(10)); // sous le soleil, sinon l'étirement n'a plus de place
+  });
+
+  it('reste sous un soleil photographié très bas', () => {
+    expect(keptHorizon(degrees(58), degrees(2))).toBeCloseTo(degrees(1));
+  });
+
+  it('ne touche à rien quand le soleil est abaissé', () => {
+    expect(keptHorizon(degrees(4), degrees(10))).toBe(0);
   });
 });
