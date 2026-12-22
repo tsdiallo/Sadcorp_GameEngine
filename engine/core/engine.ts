@@ -8,6 +8,14 @@ import {
   type QualitySettings,
   type QualityTier,
 } from '../gpu/quality.ts';
+import { AudioManager } from '../feel/audio.ts';
+import { CameraRig, type CameraRigOptions } from '../feel/camera-rig.ts';
+import type { Feel } from '../feel/feel.ts';
+import { Hitstop } from '../feel/hitstop.ts';
+import { ScreenShake } from '../feel/screen-shake.ts';
+import { InputDevices, type Input, type InputOptions } from '../input/input.ts';
+import { RapierPhysics, type Physics, type PhysicsOptions } from '../physics/physics.ts';
+import { applyStyles } from '../ui/styles.ts';
 import { FpsCounter } from '../ui/fps-counter.ts';
 import { showNotice, webGpuNotice } from '../ui/notice.ts';
 import { FixedLoop } from './fixed-loop.ts';
@@ -17,13 +25,27 @@ export interface GameContext {
   readonly camera: PerspectiveCamera;
   readonly quality: QualitySettings;
   readonly gpu: GpuProfile;
+  /** Calque HTML au-dessus du rendu, pour l'interface du jeu. Laisse passer les clics. */
+  readonly overlay: HTMLElement;
+  readonly feel: Feel;
+  /**
+   * Active la physique, les commandes ou la caméra. Le moteur les fait ensuite avancer
+   * lui-même, au pas fixe : le jeu n'a rien à synchroniser.
+   */
+  createPhysics(options?: PhysicsOptions): Promise<Physics>;
+  createInput<Action extends string>(options: InputOptions<Action>): Input<Action>;
+  createCameraRig(options: CameraRigOptions): CameraRig;
 }
 
+/**
+ * Ordre d'un pas : commandes, `update` du jeu, physique, caméra.
+ * Ordre d'une image : objets physiques, caméra, `render` du jeu, puis affichage.
+ */
 export interface Game {
   /** Un pas de simulation. `dt` est constant (1/60 s) : toute la logique va ici. */
   update(dt: number): void;
   /**
-   * Prépare l'image. `alpha` dans [0, 1[ situe le rendu entre l'état simulé précédent
+   * Prépare l'image. `alpha` dans [0, 1] situe le rendu entre l'état simulé précédent
    * et l'état courant. Ne doit jamais modifier la simulation.
    */
   render?(alpha: number): void;
@@ -42,6 +64,8 @@ export interface EngineStats {
   readonly fps: number;
   readonly steps: number;
   readonly droppedMs: number;
+  /** Pas gelés par un hitstop, compris dans `steps`. */
+  readonly frozenSteps: number;
 }
 
 export interface Engine {
@@ -114,11 +138,33 @@ async function run(
   renderer.toneMapping = options.toneMapping ?? NoToneMapping;
   renderer.shadowMap.enabled = quality.shadowMapSize > 0;
 
+  const abort = new AbortController();
+  const audio = new AudioManager();
+  const hitstop = new Hitstop();
+  const shake = new ScreenShake();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) shake.scale = 0.3;
+  const feel: Feel = {
+    hitstop: (ms) => hitstop.trigger(ms),
+    screenShake: (intensity, duration) => shake.trigger(intensity, duration),
+    audio,
+  };
+  const overlay = document.createElement('div');
+  applyStyles(overlay, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+
+  let physics: RapierPhysics | null = null;
+  let input: Pick<InputDevices<string>, 'poll'> & { state: { step(dt: number): void } } | null = null;
+  let rig: CameraRig | null = null;
+  const once = (existing: unknown, name: string) => {
+    if (existing) throw new Error(`${name} ne peut être appelé qu'une fois par jeu`);
+  };
+
   let stopped = false;
   const stop = () => {
     stopped = true;
     resizeObserver.disconnect();
     void renderer.setAnimationLoop(null);
+    abort.abort();
+    audio.dispose();
   };
 
   const scene = new Scene();
@@ -155,13 +201,48 @@ async function run(
     throw new Error("L'initialisation du rendu WebGPU a échoué.");
   }
 
-  const game = await createGame({ scene, camera, quality, gpu });
+  const context: GameContext = {
+    scene,
+    camera,
+    quality,
+    gpu,
+    overlay,
+    feel,
+    async createPhysics(physicsOptions) {
+      once(physics, 'createPhysics');
+      return (physics = await RapierPhysics.create(physicsOptions));
+    },
+    createInput<Action extends string>(inputOptions: InputOptions<Action>) {
+      once(input, 'createInput');
+      const devices = new InputDevices(container, overlay, inputOptions, abort.signal);
+      input = devices;
+      return devices.state;
+    },
+    createCameraRig(rigOptions) {
+      once(rig, 'createCameraRig');
+      return (rig = new CameraRig(camera, rigOptions));
+    },
+  };
+  const game = await Promise.resolve(createGame(context)).catch((error: unknown) => {
+    stop();
+    throw error;
+  });
   if (stopped) throw new Error('Accès au GPU perdu pendant le chargement.');
 
-  const loop = new FixedLoop((dt) => game.update(dt));
+  let frozenSteps = 0;
+  const loop = new FixedLoop((dt) => {
+    if (hitstop.step()) {
+      frozenSteps += 1;
+      return;
+    }
+    input?.state.step(dt);
+    game.update(dt);
+    physics?.step();
+    rig?.step(dt);
+  });
   const counter = new FpsCounter(quality.tier);
 
-  container.replaceChildren(renderer.domElement, counter.element);
+  container.replaceChildren(renderer.domElement, overlay, counter.element);
   resize();
   resizeObserver.observe(container);
 
@@ -170,9 +251,12 @@ async function run(
     try {
       // Changement d'écran ou de zoom sans changement de taille du conteneur.
       if (window.devicePixelRatio !== pixelRatio) resize();
-      const alpha = loop.advance(nowMs);
+      input?.poll();
+      const alpha = hitstop.alpha(loop.advance(nowMs));
+      physics?.interpolate(alpha);
+      rig?.apply(alpha);
       game.render?.(alpha);
-      renderer.render(scene, camera);
+      shake.during(camera, nowMs, () => renderer.render(scene, camera));
       counter.frame(nowMs);
     } catch (error) {
       stop();
@@ -185,13 +269,14 @@ async function run(
     quality,
     gpu,
     get stats() {
-      return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs };
+      return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs, frozenSteps };
     },
     async dispose() {
       if (stopped) return;
       stop();
       await renderer.dispose();
       device.destroy();
+      physics?.dispose();
       container.replaceChildren();
     },
   };

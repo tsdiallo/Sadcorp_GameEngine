@@ -1,0 +1,34 @@
+{
+  "physics": {
+    "gravity": -24
+  },
+  "player": {
+    "speed": 7,
+    "acceleration": 60,
+    "jumpHeight": 1.6
+  },
+  "shock": {
+    "force": 9,
+    "radius": 4.5,
+    "hitstopMs": 50,
+    "shakeIntensity": 0.7,
+    "shakeMs": 350
+  },
+  "camera": {
+    "mode": "tps",
+    "sensitivity": 1,
+    "tps": { "distance": 6.5, "pitch": 20, "fov": 55, "followHz": 3.2 },
+    "topdown": { "distance": 15, "pitch": 62, "fov": 45, "followHz": 2 },
+    "chase": { "distance": 7, "pitch": 16, "fov": 62, "followHz": 2.6 }
+  },
+  "lighting": {
+    "background": "#1b2333",
+    "skyColor": "#a9c4ff",
+    "skyIntensity": 1.4,
+    "sunColor": "#ffe2b8",
+    "sunIntensity": 3.2
+  },
+  "audio": {
+    "volume": 0.6
+  }
+}

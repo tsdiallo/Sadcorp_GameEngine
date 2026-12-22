@@ -33,8 +33,12 @@ Les commandes de jeu ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GA
 engine/            moteur réutilisable, sans code propre à un jeu
   index.ts         API publique, seul module importable par un jeu
   assets/          chargement et normalisation des .glb
+  config/          réglages config.json, validés et rechargés à chaud
   core/            démarrage et boucle à pas fixe
+  feel/            hitstop, secousse, easing, ressorts, audio, caméras
   gpu/             détection WebGPU et paliers de qualité
+  input/           clavier, manette, tactile et viewport mobile
+  physics/         Rapier (WASM), avancé par la boucle fixe
   ui/              compteur FPS et écrans d'information
   pwa/             enregistrement du service worker
 games/<jeu>/       une application autonome par jeu
@@ -44,8 +48,8 @@ scripts/           contrôles en ligne de commande
 tests/             tests unitaires
 ```
 
-Un jeu n'importe que `@engine` et ses propres fichiers, la Chambre Noire aussi. `engine/` n'importe que Three.js et ses
-propres fichiers. `npm run check:boundaries` le vérifie.
+Un jeu n'importe que `@engine` et ses propres fichiers, la Chambre Noire aussi. `engine/` n'importe que Three.js, Rapier
+et ses propres fichiers. `npm run check:boundaries` le vérifie.
 
 ## Créer un jeu
 
@@ -64,6 +68,78 @@ void startEngine(document.querySelector<HTMLElement>('#app')!, ({ scene, camera,
 });
 ```
 
+## Physique, commandes, caméra et ressenti
+
+Le contexte passé au jeu fournit ces briques. Le moteur les fait avancer lui-même au pas fixe, dans
+cet ordre : commandes, `update` du jeu, physique, caméra. Le jeu n'a rien à synchroniser.
+
+```ts
+void startEngine(app, async (context) => {
+  const { scene, feel } = context;
+  const physics = await context.createPhysics({ gravity: -24 });
+  const input = context.createInput({
+    actions: {
+      jump: { codes: ['Space'], pad: [0], touch: 'Saut' }, // `touch` : libellé du bouton à l'écran
+      mute: { letter: 'm' },
+    },
+  });
+
+  scene.add(new THREE.HemisphereLight('#ffffff', '#445566', 3), new THREE.GridHelper(20, 20));
+  physics.add({
+    type: 'fixed', // sol : dessus en y = 0
+    collider: { shape: 'box', center: { x: 0, y: -0.5, z: 0 }, size: { x: 20, y: 1, z: 20 } },
+  });
+
+  const crate = await loadAsset('./assets/crate.glb');
+  crate.object.position.y = 4;
+  scene.add(crate.object);
+  const body = physics.add({ type: 'dynamic', collider: crate.collider, object: crate.object });
+  body.onImpact(({ speed }) => {
+    if (speed > 8) {
+      feel.hitstop(50);          // ms, 30 à 60 en général
+      feel.screenShake(0.6, 300); // intensité de 0 à 1, durée en ms
+    }
+  });
+
+  const rig = context.createCameraRig({ mode: 'tps', target: () => ({ position: body.position }) });
+
+  return {
+    update() {
+      rig.look(input.look.x, input.look.y);
+      if (input.wasPressed('jump')) body.applyImpulse({ x: 0, y: 200, z: 0 });
+      // input.move : x vers la droite, y vers l'avant, longueur de 0 à 1
+    },
+  };
+});
+```
+
+- **Clavier.** `codes` désigne une position : `KeyW` est Z en AZERTY et W en QWERTY. `letter` désigne la
+  lettre imprimée. ZQSD, WASD, flèches, stick gauche, croix et joystick tactile alimentent `input.move`.
+- **Caméras.** `tps`, `topdown` et `chase` : changer `rig.mode` suffit, la transition est automatique.
+  `rig.tune(mode, { distance, pitch, fov, followHz… })` règle un preset.
+- **Hitstop.** Il gèle toute la simulation sans rattrapage ; l'image, elle, continue de trembler.
+- **Secousse.** Réduite à 30 % si le système demande de limiter les animations.
+- **Son.** `feel.audio` se débloque au premier geste ; un son demandé avant est ignoré. `tone()`
+  synthétise un son de prototype, `load()` et `play()` lisent un fichier.
+- **Interface.** Ajouter le HTML du jeu dans `context.overlay`, avec `pointer-events: auto` sur les boutons.
+- **Poids.** Rapier pèse 4,3 Mo (1,7 Mo compressé), dans un fichier à part. Un jeu sans `createPhysics`
+  démarre sans lui, mais le service worker le télécharge ensuite en arrière-plan pour le mode hors ligne.
+
+### Réglages à chaud
+
+`games/<jeu>/config.json` contient les réglages, `config.ts` leurs limites :
+
+```ts
+import { createConfig, field } from '@engine';
+import raw from './config.json';
+
+export const config = createConfig({ physics: { gravity: field.number(-100, 0) } }, raw);
+config.watch(({ physics: { gravity } }) => { physics.gravity = gravity; });
+```
+
+Avec `npm run dev`, chaque enregistrement s'applique sans recharger la page. Une valeur invalide est
+signalée à l'écran et les dernières valeurs valides restent actives. Le build fige les réglages.
+
 ## Assets `.glb`
 
 ```ts
@@ -80,7 +156,7 @@ Règles pour les outils et agents qui produisent des assets :
 - **LOD** : nommer les objets `Nom_LOD0`, `Nom_LOD1`… du plus détaillé au plus simple.
 - **Fichier autonome** : textures intégrées, sans compression Draco, Meshopt ni KTX2.
 - **Collider** : capsule pour un objet élancé ou un personnage debout, boîte sinon. À forcer avec
-  l'option `collider`. Aucune physique n'y est attachée.
+  l'option `collider`. À passer à `physics.add`.
 
 ### Contrôle automatique
 
