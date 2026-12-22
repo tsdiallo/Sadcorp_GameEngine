@@ -24,7 +24,8 @@ function createRock(seed: number, detail: number): THREE.BufferGeometry {
 /** Butte de désert : talus en pente, puis falaise à étages et sommet plat. */
 function createMesa(seed: number): THREE.BufferGeometry {
   const PROFILE = [
-    [1.25, -0.15], [0.98, 0.1], [0.74, 0.3], [0.62, 0.4], [0.6, 0.58], [0.55, 0.6], [0.53, 0.82], [0.47, 0.85], [0.45, 0.99], [0.4, 1],
+    // Jupe enterrée : le pied ne flotte pas quand le terrain descend sous la butte.
+    [1.32, -0.8], [1.25, -0.15], [0.98, 0.1], [0.74, 0.3], [0.62, 0.4], [0.6, 0.58], [0.55, 0.6], [0.53, 0.82], [0.47, 0.85], [0.45, 0.99], [0.4, 1],
   ] as const;
   const SIDES = 40;
   const positions: number[] = [];

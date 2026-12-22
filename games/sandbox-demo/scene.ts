@@ -125,10 +125,9 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
       { at: 0, press: ['chase'], move: { x: 0, y: 1 } },
       { at: 2.25, move: { x: -0.25, y: 1 } },
       { at: 2.75, move: { x: 0.5, y: 1 } },
-      { at: 3.1, move: { x: 0.05, y: 1 } },
-      { at: 3.75, move: { x: 0.15, y: 1 } },
+      { at: 3.1, move: { x: 0, y: 1 } },
       { at: 4.3, move: { x: 0.7, y: 0.8 }, hold: ['handbrake'] },
-      { at: 4.75, move: { x: 1, y: 1 } },
+      { at: 4.65, move: { x: -0.4, y: 1 } },
     ],
     state: () => {
       const { x, y, z } = vehicle.body.position;

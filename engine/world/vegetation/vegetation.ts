@@ -10,7 +10,6 @@ import {
   MeshStandardNodeMaterial,
   Sphere,
   Vector3,
-  type Node,
   type PerspectiveCamera,
 } from 'three/webgpu';
 import {
@@ -56,6 +55,7 @@ const VIEW_SHARE = 0.25; // part d'un cercle que voit une caméra courante, marg
 const FULL_REACH = 0.3; // part de la distance d'affichage où aucune plante n'est encore éclaircie
 const MOVE_STEP = 0.6; // m : en deçà, le tri précédent reste valable
 const TURN_STEP = 0.02; // rad
+const UNSEEN_MARGIN = 20; // m : relief et arbres d'une cellule pas encore semée
 const SHADOW_REACH = 28; // m : longueur d'ombre prise en compte hors champ
 
 interface Layer {
@@ -214,7 +214,7 @@ export class Vegetation {
     const push = gust.sin().add(gust.mul(0.37).sin()).add(0.6).mul(rise.mul(rise)).mul(this.#wind).mul(species.sway);
     const swayed = positionLocal.add(vec3(push, 0, push.mul(0.6)));
     // Chaque plante rentre dans le sol avant sa distance limite : rien n'apparaît d'un coup.
-    const reach = plantReach(traits.y, view);
+    const reach = traits.y.mul(view);
     const away = distance(positionLocal.xz, cameraPosition.xz);
     const sunk = smoothstep(reach.mul(0.86), reach.mul(0.98), away).mul(height * species.habitat.scale[1] + 0.1);
     material.positionNode = swayed.sub(vec3(0, sunk, 0));
@@ -249,6 +249,8 @@ export class Vegetation {
         sample: (x, z) => this.#terrain.sample(x, z),
         clearings: this.#clearings,
       });
+      // Rang remplacé par la portée : calculée une fois, puis lue par le tri et par le shader.
+      for (let i = 1; i < cell.traits.length; i += 2) cell.traits[i] = reachOf(cell.traits[i]!);
       layer.cells.set(key, cell);
     }
     return cell;
@@ -261,11 +263,21 @@ export class Vegetation {
     const sun = layer.species.shadowLods > 0 ? this.#sunDirection() : null;
     const near: { cell: PlantCell; distance: number }[] = [];
     const used = new Map<string, PlantCell>();
+    let hasPrepared = false;
     for (let r = row - CELLS_ACROSS - 1; r <= row + CELLS_ACROSS + 1; r += 1) {
       for (let c = column - CELLS_ACROSS - 1; c <= column + CELLS_ACROSS + 1; c += 1) {
         const [x, z] = [(c + 0.5) * cellSize, (r + 0.5) * cellSize];
         const away = Math.hypot(x - eye.x, z - eye.z);
         if (away - cellSize * 0.71 > view || Math.max(Math.abs(x), Math.abs(z)) - cellSize / 2 > this.#terrain.size / 2) continue;
+        if (!layer.cells.has(`${c},${r}`)) {
+          this.#sphere.center.set(x, this.#terrain.height(x, z), z);
+          this.#sphere.radius = cellSize * 0.71 + UNSEEN_MARGIN;
+          // Une cellule hors champ peut attendre : une seule par tri, pour ne pas figer l'image.
+          if (!this.#isSeen(sun, away)) {
+            if (hasPrepared) continue;
+            hasPrepared = true;
+          }
+        }
         const cell = this.#cell(layer, c, r);
         used.set(`${c},${r}`, cell);
         if (cell.count === 0) continue;
@@ -286,10 +298,11 @@ export class Vegetation {
     for (const { cell: { count, matrices, traits } } of near) {
       for (let i = 0; i < count && total < budget; i += 1) {
         const [dx, dy, dz] = [matrices[i * 16 + 12]! - eye.x, matrices[i * 16 + 13]! - eye.y, matrices[i * 16 + 14]! - eye.z];
-        const reach = reachOf(traits[i * 2 + 1]!, view) + MOVE_STEP;
+        const reach = traits[i * 2 + 1]! * view + MOVE_STEP;
         if (dx * dx + dz * dz > reach * reach) continue;
         const squared = dx * dx + dy * dy + dz * dz;
-        const level = ends.findIndex((end) => squared < end);
+        let level = 0;
+        while (squared >= ends[level]!) level += 1;
         const mesh = meshes[level]!;
         const slot = counts[level]!;
         const target = mesh.instanceMatrix.array;
@@ -328,9 +341,7 @@ export class Vegetation {
   }
 }
 
-/** Distance où une plante disparaît selon son rang : le semis s'éclaircit au loin, sans ligne nette. */
-const reachOf = (rank: number, view: number) => view * (1 - (1 - FULL_REACH) * rank ** THINNING);
-const THINNING = 0.6;
-const plantReach = (rank: Node<'float'>, view: number) => rank.pow(THINNING).mul(FULL_REACH - 1).add(1).mul(view);
+/** Part de la distance d'affichage où une plante disparaît, selon son rang : le semis s'éclaircit au loin. */
+const reachOf = (rank: number) => 1 - (1 - FULL_REACH) * rank ** 0.6;
 /** Part des plantes gardées en moyenne sur le disque visible, une fois ce semis éclairci. */
-const AVERAGE_KEPT = Array.from({ length: 100 }, (_, i) => reachOf((i + 0.5) / 100, 1) ** 2).reduce((sum, value) => sum + value / 100, 0);
+const AVERAGE_KEPT = Array.from({ length: 100 }, (_, i) => reachOf((i + 0.5) / 100) ** 2).reduce((sum, value) => sum + value / 100, 0);

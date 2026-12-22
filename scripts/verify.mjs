@@ -201,8 +201,15 @@ function inspectClip(page, path) {
       });
     await event('loadeddata');
     const { duration, videoWidth: width, videoHeight: height } = video;
-    video.currentTime = duration * 0.8;
-    await event('seeked');
+    // « seeked » précède parfois l'affichage de la trame : la lire trop tôt donnerait du noir.
+    const target = duration * 0.8;
+    const shown = new Promise((done, fail) => {
+      const check = (_, { mediaTime }) => (mediaTime > target - 2 ? done() : video.requestVideoFrameCallback(check));
+      video.requestVideoFrameCallback(check);
+      setTimeout(() => fail(new Error('Clip : aucune trame affichée après 10 s')), 10_000);
+    });
+    video.currentTime = target;
+    await Promise.all([event('seeked'), shown]);
     const context2d = new OffscreenCanvas(width, height).getContext('2d');
     context2d.drawImage(video, 0, 0);
     const { data } = context2d.getImageData(0, 0, width, height);
