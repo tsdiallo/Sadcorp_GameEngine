@@ -62,10 +62,12 @@ const replace = <T extends { readonly id: string }>(list: readonly T[], id: stri
   list.map((entry) => (entry.id === id ? change(entry) : entry));
 
 /** Objet sans ses réglages par défaut, clés toujours dans le même ordre : le fichier ne garde que ce qui compte. */
-function tidyObject({ id, asset, tag, position, rotation, scale, collider, mass }: LevelObjectData): LevelObjectData {
+function tidyObject({ id, asset, lightmap, tag, position, rotation, scale, collider, mass }: LevelObjectData): LevelObjectData {
   return {
     id,
     asset,
+    // Un objet rendu mobile perd sa lumière précalculée : elle ne le suivrait pas.
+    ...(lightmap && (mass === undefined || collider === 'none') ? { lightmap } : {}),
     ...(tag ? { tag } : {}),
     position,
     ...(rotation?.some((value) => value !== 0) ? { rotation } : {}),

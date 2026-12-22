@@ -11,6 +11,7 @@
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tsdiallo/Sadcorp_GameEngine?color=ffb454"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-3fb950"></a>
+  <a href="#tâches-ouvertes"><img alt="Tâches ouvertes: 12" src="https://img.shields.io/badge/t%C3%A2ches%20ouvertes-12-8957e5"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/tsdiallo/Sadcorp_GameEngine?style=flat&color=ffb454"></a>
@@ -32,7 +33,7 @@
   <a href="#ton-premier-jeu">Ton premier jeu</a> ·
   <a href="#éditeur-de-niveaux">Éditeur de niveaux</a> ·
   <a href="docs/guide.md">Guide</a> ·
-  <a href="#feuille-de-route">Feuille de route</a> ·
+  <a href="#tâches-ouvertes">Tâches ouvertes</a> ·
   <a href="#contribuer">Contribuer</a>
 </p>
 
@@ -55,7 +56,8 @@ Les collines, la piste, les plantes, la lumière et les caisses ci-dessus vienne
 | **Niveaux** | `level.json` versionné, 4 préréglages de terrain et 4 de lumière, zones de déclenchement, rechargement à chaud |
 | **Commandes** | Clavier de toute disposition, manette, joystick et boutons à l'écran |
 | **Assets** | Dépose un `.glb` : taille, orientation, niveaux de détail et collider sont gérés et contrôlés |
-| **Outils** | Éditeur de niveaux, inspecteur d'assets, planches-contacts, pilote automatique, enregistreur de clips |
+| **Lumière précalculée** | Lightmaps Blender/Cycles facultatives, avec des garde-fous mémoire pour un PC de 16 Go. Sans elles, l'éclairage reste dynamique |
+| **Outils** | Éditeur de niveaux, inspecteur d'assets, planches-contacts, pilote automatique, enregistreur de clips, comparaison visuelle avec Cycles |
 | **Paliers** | `low`, `medium` et `high`, choisis selon le GPU, et résolution adaptative |
 
 ## Démarrer
@@ -137,6 +139,14 @@ Place tes modèles à la souris, choisis un relief et une lumière, puis clique 
 
 <p align="center"><em>Une piste, quatre préréglages. Seuls deux mots changent dans le fichier.</em></p>
 
+## Lumière précalculée, écart mesuré
+
+<p align="center"><img src="docs/images/lightmap.jpg" alt="Le même stand trois fois : plat en temps réel seul, puis avec une lightmap, puis rendu par Cycles. Les deux dernières images sont presque identiques" width="800"></p>
+
+<p align="center"><em>Temps réel seul, avec lightmap, puis référence Cycles, dans l'inspecteur d'assets et sans effets d'image. Écart avec Cycles : 22,9 dB sans lightmap, 35 dB avec (plus haut = mieux).</em></p>
+
+`npm run bake -- modele.glb` calcule avec Blender la lumière douce d'un décor fixe, et `npm run visual-diff` mesure ce qui sépare WebGPU de Cycles. Tes joueurs n'ont jamais besoin de Blender. [Mode d'emploi](tools/README.md).
+
 ## Comment tout s'assemble
 
 ```mermaid
@@ -159,7 +169,7 @@ flowchart LR
 | `engine/` | Le moteur, sans aucun code propre à un jeu |
 | `games/` | Une application autonome par jeu |
 | `editor/`, `studio/` | Outils de développement, jamais livrés aux joueurs |
-| `scripts/`, `tools/` | Contrôles en ligne de commande et plugins Vite |
+| `scripts/`, `tools/` | Contrôles en ligne de commande, plugins Vite, [précalcul de la lumière](tools/README.md) |
 | `docs/` | [Le guide complet](docs/guide.md) |
 
 Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run check:boundaries` le vérifie.
@@ -176,17 +186,29 @@ Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run c
 | `npm run check-asset -- modele.glb` | Rapport JSON sur un modèle |
 | `npm run contact-sheet -- modele.glb` | Six vues d'un modèle dans un PNG |
 | `npm run autoplay -- --gpu` | Mesure les images par seconde sur ton GPU |
+| `npm run bake -- modele.glb` | Précalcule avec Blender la lumière d'un décor fixe |
+| `npm run visual-diff` | Compare l'image WebGPU à une référence Cycles |
 
-## Feuille de route
+## Tâches ouvertes
 
-Le projet est jeune : aucune version n'est encore publiée et l'API peut changer. Ce sont des idées, pas des promesses. Prends-en une, ou [propose la tienne](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose).
+**12 tâches sont à prendre :** 5 faciles, 4 moyennes et 3 grandes. Choisis-en une et [préviens-nous](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), pour que personne ne la fasse en double.
 
-- [ ] Démo jouable en ligne
-- [ ] Guide et éditeur en anglais
-- [ ] Dessiner et modifier la piste dans l'éditeur
-- [ ] Plus d'espèces végétales et de milieux
-- [ ] Un deuxième jeu de démonstration, à pied
-- [ ] Mesures sur de vrais téléphones et de vraies cartes graphiques
+| Tâche | Par où commencer | Taille |
+| --- | --- | --- |
+| Dire comment la démo tourne sur ta carte graphique | `npm run autoplay -- --gpu` | Facile |
+| Essayer la démo sur un vrai téléphone ou avec une vraie manette | [Ouvre une issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) | Facile |
+| Précalculer une lightmap sous Windows avec une carte NVIDIA, AMD ou Intel, et donner durée et mémoire | [`tools/README.md`](tools/README.md) | Facile |
+| Ajouter un préréglage de terrain ou de lumière | [`engine/level/presets.ts`](engine/level/presets.ts) | Facile |
+| Traduire le guide en anglais | [`docs/guide.md`](docs/guide.md) | Facile |
+| Traduire l'éditeur de niveaux en anglais | [`editor/`](editor) | Moyenne |
+| Ajouter une espèce végétale | [`engine/world/vegetation/plants.ts`](engine/world/vegetation/plants.ts) | Moyenne |
+| Choisir une lightmap depuis l'éditeur de niveaux | [`editor/panel.ts`](editor/panel.ts) | Moyenne |
+| Mettre une démo jouable en ligne | [`.github/workflows/`](.github/workflows) | Moyenne |
+| Dessiner et modifier la piste dans l'éditeur | [`editor/`](editor) | Grande |
+| Précalculer des sondes de lumière, pour que les objets mobiles en profitent aussi | [`engine/lighting/`](engine/lighting) | Grande |
+| Créer un deuxième jeu de démonstration, à pied | [`games/`](games) | Grande |
+
+Une tâche terminée quitte cette liste dans la pull request qui la règle. Le projet est jeune : aucune version n'est encore publiée et l'API peut changer. Une autre idée ? [Propose-la](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose).
 
 ## Contribuer
 

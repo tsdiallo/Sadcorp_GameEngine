@@ -16,6 +16,7 @@ import { preview } from 'vite';
 import { AUTOPLAY_SCREENS, readAutoplay } from './autoplay.mjs';
 import { openInStudio, photograph, renderContactSheet, startStudioServer } from './contact-sheet.mjs';
 import { assert, WEBGPU_ARGS } from './lib.mjs';
+import { lightmapOf, runPython, SAMPLE, shootReferenceView } from './visual-diff.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const GAME = process.env.GAME ?? 'sandbox-demo';
@@ -1127,6 +1128,73 @@ try {
   // En dernier : ce scénario arrête le serveur pour prouver le fonctionnement hors ligne.
   // Chromium complet obligatoire : le « headless shell » par défaut ne signale jamais aucun
   // problème d'installation, même sans manifest.
+  const bakedLight = () => scenario('Lumière précalculée dans la Chambre Noire', {}, async (page) => {
+    const shoot = async (name, lightmap) => {
+      const shot = await shootReferenceView(page, studioServer.url, SAMPLE, lightmap);
+      if (!name) return shot;
+      const path = capture(name);
+      writeFileSync(path, shot.image);
+      return { ...shot, path };
+    };
+    const dynamic = await shoot('-lumiere-dynamique', null);
+    const baked = await shoot('-lumiere-precalculee', lightmapOf(SAMPLE.file));
+    assert(baked.info.includes('lumière précalculée'), `Lightmap non chargée : ${baked.info}`);
+    await assertAllDifferent(page, [dynamic.image, baked.image], 0.03, 'éclairages dynamique et précalculé');
+
+    const absent = await shoot(null, `${lightmapOf(SAMPLE.file)}.absent`);
+    assert(!absent.info.includes('lumière précalculée'), 'Une lightmap absente est annoncée comme chargée');
+    const { mean } = await comparePixels(page, dynamic.image, absent.image);
+    assert(mean === 0, `Sans lightmap, l'image s'écarte de l'éclairage dynamique (${mean.toFixed(3)} sur 255)`);
+
+    const details = ['lightmap chargée et visible', 'lightmap absente : même image qu\'en éclairage dynamique'];
+    const reference = SAMPLE.file.replace('.glb', '.reference.png');
+    const scores = Object.entries({ dynamique: dynamic, precalculee: baked }).map(([name, { path }]) => {
+      const run = runPython('compare.py', [path, reference, '--out', join(OUT, `ecart-${name}`)], { stdio: 'pipe' });
+      return run?.status === 0 ? JSON.parse(run.stdout) : null;
+    });
+    if (scores.includes(null)) {
+      return [...details, 'comparaison avec Cycles non faite : il faut Python 3 et « pip install -r tools/requirements.txt »'];
+    }
+    const [before, after] = scores;
+    assert(after.status === 'pass' && after.psnr > before.psnr + 6, `Écart avec Cycles : ${after.psnr} dB, contre ${before.psnr} en dynamique`);
+    return [...details, `écart avec Cycles : PSNR ${before.psnr} → ${after.psnr} dB, SSIM ${before.ssim} → ${after.ssim}`];
+  });
+
+  /** Le build livré aux joueurs, avec un décor en plus dans son niveau. */
+  const bakedLevel = () => scenario('Décor à lumière précalculée dans le jeu', { serviceWorkers: 'block' }, async (page) => {
+    const folder = join(ROOT, 'tools', 'samples');
+    const requested = [];
+    let isBroken = false;
+    await page.route('**/level.json', async (route) => {
+      const level = await (await route.fetch()).json();
+      const { position: [x, , z] } = level.spawn;
+      level.objects.push({ id: 'stand', asset: './assets/shelter.glb', lightmap: './assets/shelter.lightmap.json', position: [x, 0.1, z + 11] });
+      await route.fulfill({ json: level });
+    });
+    await page.route('**/assets/shelter.*', (route) => {
+      const name = new URL(route.request().url()).pathname.split('/').at(-1);
+      requested.push(name);
+      return isBroken && name.endsWith('.json') ? route.fulfill({ json: { version: 99 } }) : route.fulfill({ path: join(folder, name) });
+    });
+    const warnings = [];
+    page.on('console', (message) => message.type() === 'warning' && warnings.push(message.text()));
+    const open = async (name) => {
+      requested.length = 0;
+      await openGame(page, url, '&quality=low');
+      const image = await page.screenshot({ path: capture(name) });
+      return { image, files: requested.toSorted().join(', ') };
+    };
+    const baked = await open('-niveau-lumiere-precalculee');
+    assert(baked.files === 'shelter.baked.glb, shelter.lightmap.json, shelter.lightmap.webp', `Fichiers chargés : ${baked.files}`);
+    assert(!warnings.some((text) => text.includes('Lumière précalculée')), warnings.join(' ; '));
+    isBroken = true;
+    const fallback = await open('-niveau-lumiere-illisible');
+    assert(fallback.files === 'shelter.glb, shelter.lightmap.json', `Fichiers chargés en repli : ${fallback.files}`);
+    assert(warnings.some((text) => text.includes('champs invalides')), 'Aucun avertissement pour une lightmap illisible');
+    await assertAllDifferent(page, [baked.image, fallback.image], 0.002, 'décors avec et sans lumière précalculée');
+    return ['décor posé dans level.json avec sa lightmap', 'lightmap illisible : le jeu démarre en éclairage dynamique et le signale'];
+  });
+
   const pwaOptions = {
     channel: 'chromium',
     initScript: () => {
@@ -1156,6 +1224,7 @@ try {
     return ["installation proposée par le navigateur (beforeinstallprompt)", 'le jeu redémarre serveur coupé'];
   });
   if (IS_DEMO) await together([controls, phone, hotReload, readable]);
+  await together(IS_DEMO ? [bakedLight, bakedLevel] : [bakedLight]);
   await together([pwa, studio]);
   if (IS_DEMO) await together([editor, editorTest]);
 

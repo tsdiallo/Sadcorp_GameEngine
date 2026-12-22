@@ -112,6 +112,7 @@ même fichier, et un éditeur de code s'en sert pour l'autocomplétion grâce à
 - **Préréglages.** Terrain : `steppe`, `plaine`, `collines`, `canyon`. Lumière : `soleil-rasant`, `midi`, `couvert`, `crepuscule`.
   Tout réglage écrit à côté passe devant.
 - **Objets.** Avec `mass`, l'objet est mobile ; sans, il est fixe. `collider` : `auto`, `box`, `capsule` ou `none`.
+  `lightmap` (facultatif) : [lumière précalculée](../tools/README.md) d'un décor fixe.
 - **Chemin.** `path` (facultatif) creuse une piste : `points`, `halfWidth`, `closed`.
 
 Avec `npm run dev`, enregistrer le fichier met à jour le jeu et l'éditeur sans recharger la page ; seuls le chemin et la photo du
@@ -318,6 +319,14 @@ zoomer. `/studio.html?asset=assets/crate.glb` ouvre directement un asset du jeu.
 
 `npm run contact-sheet -- mon-asset.glb --light golden` écrit une planche dans
 `artifacts/contact-sheets/`. Éclairages : `neutral` (par défaut), `golden`, `noon`.
+
+### Lumière précalculée
+
+Un décor fixe et ombragé gagne à recevoir une lightmap calculée par Blender : voir [tools/README.md](../tools/README.md). Pour la
+regarder dans la Chambre Noire, `/studio.html?asset=./assets/decor.glb&lightmap=./assets/decor.lightmap.json`. L'objet reste alors
+immobile et la caméra tourne autour : choisis l'éclairage utilisé pour le bake.
+
+`applySurfaces` remplace les matériaux, lightmap comprise : ne pas l'appliquer à un décor précalculé.
 
 ## Comportements à connaître
 

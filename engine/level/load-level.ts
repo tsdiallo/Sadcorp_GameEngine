@@ -90,8 +90,8 @@ export async function loadLevel(
     vegetation,
     atmosphere,
     path,
-    loadAsset: async (url) => {
-      const asset = await loadAsset(at(url));
+    loadAsset: async (url, lightmap) => {
+      const asset = await loadAsset(at(url), lightmap === undefined ? {} : { lightmap: at(lightmap) });
       prepareAsset?.(asset, url);
       return asset;
     },

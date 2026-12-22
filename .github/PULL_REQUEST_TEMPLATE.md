@@ -12,3 +12,4 @@
 - [ ] `npm run verify` passes, if the change touches rendering, input, physics or the editor
 - [ ] New behaviour has a test
 - [ ] The docs match the change
+- [ ] A task completed here is gone from the open tasks in both READMEs

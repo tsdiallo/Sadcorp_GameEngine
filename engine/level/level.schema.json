@@ -166,6 +166,11 @@
             "pattern": "^\\./.+\\.glb$",
             "description": "Fichier (./assets/….glb), depuis le dossier du niveau."
           },
+          "lightmap": {
+            "type": "string",
+            "pattern": "^\\./.+\\.lightmap\\.json$",
+            "description": "Lumière précalculée (./assets/….lightmap.json), pour un décor sans mass. Absente, l'éclairage reste dynamique."
+          },
           "tag": {
             "type": "string",
             "minLength": 1,
