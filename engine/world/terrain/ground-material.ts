@@ -7,7 +7,22 @@ import {
   MeshStandardNodeMaterial,
   RepeatWrapping,
 } from 'three/webgpu';
-import { attribute, bumpMap, float, mix, positionWorld, smoothstep, texture, uniform, vec3 } from 'three/tsl';
+import {
+  attribute,
+  cameraPosition,
+  cameraViewMatrix,
+  float,
+  mix,
+  normalWorldGeometry,
+  positionWorld,
+  smoothstep,
+  texture,
+  uniform,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { surfaceTexture, type SurfaceKind } from '../../render/surface-maps.ts';
 import { createRandom } from '../random.ts';
 
 export interface GroundColors {
@@ -55,7 +70,7 @@ function createNoiseTexture(anisotropy: number): DataTexture {
 
 /**
  * Herbe, terre et roche mélangées selon les attributs `cover` et `pathOffset` du relief.
- * `detailed` ajoute le micro-relief que révèle un soleil rasant.
+ * `detailed` double les motifs du sol pour casser leur répétition.
  */
 export function createGroundMaterial(detailed: boolean, hasPath: boolean) {
   const colors = { grassColor: uniform(new Color()), earthColor: uniform(new Color()), rockColor: uniform(new Color()) };
@@ -86,12 +101,34 @@ export function createGroundMaterial(detailed: boolean, hasPath: boolean) {
   const earthTone = colors.earthColor.mul(mix(float(0.82), float(1.15), medium)).mul(mix(float(1), float(0.68), ruts));
   const rockTone = colors.rockColor.mul(mix(float(0.7), float(1.2), strata));
 
-  const material = new MeshStandardNodeMaterial({ roughness: 0.95 });
-  material.colorNode = mix(mix(grassTone, earthTone, earth), rockTone, rock).mul(fine.mul(0.35).add(0.82));
+  // Normale, rugosité et creux de chaque matière, vus de dessus : le relief dépasse rarement 35° de pente.
+  const read = (kind: SurfaceKind, size: number) => texture(surfaceTexture(kind, detailed), place.div(size));
+  const soil = read('soil', 1.7);
+  const stone = read('rock', 4.3);
+  let ground = mix(soil, stone, rock);
   if (detailed) {
-    const relief = fine.mul(0.035).add(medium.mul(0.16)).add(strata.mul(rock).mul(0.3)).sub(ruts.mul(0.05));
-    material.normalNode = bumpMap(relief, float(1));
+    // Même terre à une autre échelle, tournée d'un quart de tour, relief compris : casse la répétition au loin.
+    const turned = texture(surfaceTexture('soil', true), vec2(place.y, place.x.negate()).div(7.9));
+    const wide = vec4(turned.y.oneMinus(), turned.x, turned.zw);
+    ground = mix(mix(soil, wide, 0.45), stone, rock);
   }
+  // Au loin, le motif devient une trame régulière : seules restent les grandes teintes.
+  const near = smoothstep(25, 90, positionWorld.distance(cameraPosition)).oneMinus();
+  const bend = ground.xy.mul(255 / 127).sub(128 / 127).mul(near);
+  const hollow = mix(float(0.75), smoothstep(0.05, 0.6, ground.w), near);
+  // La terre tassée des ornières brille un peu dans un soleil rasant, et ses mottes sont écrasées.
+  const relief = mix(float(1.15), float(0.55), ruts);
+  const rough = mix(float(0.93), float(0.72), ruts.mul(earth)).add(ground.z.sub(0.5).mul(0.24));
+
+  const material = new MeshStandardNodeMaterial();
+  material.colorNode = mix(mix(grassTone, earthTone, earth), rockTone, rock)
+    .mul(fine.mul(0.35).add(0.82))
+    .mul(mix(float(0.72), float(1.08), hollow));
+  material.normalNode = cameraViewMatrix.transformDirection(
+    normalWorldGeometry.add(vec3(bend.x, 0, bend.y).mul(relief)).normalize(),
+  );
+  material.roughnessNode = rough.clamp(0.3, 1);
+  material.aoNode = mix(float(0.6), float(1), hollow);
   return {
     material,
     tune(next: GroundColors) {

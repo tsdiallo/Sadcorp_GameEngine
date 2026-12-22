@@ -11,8 +11,16 @@ export interface QualitySettings {
   readonly shadowDistance: number;
   /** Bords d'ombre adoucis. */
   readonly softShadows: boolean;
-  /** Halo des zones lumineuses et vignettage (passe de post-traitement). */
-  readonly bloom: boolean;
+  /** Chaîne de post-traitement : anticrénelage temporel, halo, netteté, étalonnage. Sinon, rendu direct. */
+  readonly postProcess: boolean;
+  /** Échantillons de l'occlusion ambiante, calculée en demi-résolution ; 0 la désactive. */
+  readonly occlusionSamples: number;
+  /** Pas de recherche des ombres de contact ; 0 les désactive. */
+  readonly contactShadowSteps: number;
+  /** Échantillons du flou de mouvement ; 0 le désactive. */
+  readonly motionBlurSamples: number;
+  /** Reflets de la scène elle-même sur les surfaces lisses, en plus de ceux du ciel. */
+  readonly screenReflections: boolean;
   /** Plafond du nombre de plantes affichées à la fois. */
   readonly vegetationInstances: number;
   /** Portée des plantes et de leurs niveaux de détail, par rapport au palier `high`. */
@@ -39,7 +47,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
     shadowMapSize: 1024,
     shadowDistance: 45,
     softShadows: false,
-    bloom: false,
+    postProcess: false,
+    occlusionSamples: 0,
+    contactShadowSteps: 0,
+    motionBlurSamples: 0,
+    screenReflections: false,
     vegetationInstances: 2000,
     vegetationDistance: 0.6,
   },
@@ -50,7 +62,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
     shadowMapSize: 2048,
     shadowDistance: 80,
     softShadows: true,
-    bloom: true,
+    postProcess: true,
+    occlusionSamples: 8,
+    contactShadowSteps: 6,
+    motionBlurSamples: 6,
+    screenReflections: false,
     vegetationInstances: 6000,
     vegetationDistance: 0.8,
   },
@@ -61,7 +77,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
     shadowMapSize: 4096,
     shadowDistance: 140,
     softShadows: true,
-    bloom: true,
+    postProcess: true,
+    occlusionSamples: 16,
+    contactShadowSteps: 12,
+    motionBlurSamples: 10,
+    screenReflections: true,
     vegetationInstances: 14000,
     vegetationDistance: 1,
   },

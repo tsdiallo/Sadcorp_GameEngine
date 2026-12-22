@@ -38,10 +38,10 @@ engine/            moteur réutilisable, sans code propre à un jeu
   config/          réglages config.json, validés et rechargés à chaud
   core/            démarrage, boucle à pas fixe, pilote automatique
   feel/            hitstop, secousse, easing, ressorts, audio, caméras
-  gpu/             détection WebGPU et paliers de qualité
+  gpu/             détection WebGPU, paliers de qualité et résolution adaptative
   input/           clavier, manette, tactile et viewport mobile
   physics/         Rapier (WASM), avancé par la boucle fixe, véhicules
-  render/          ciel, soleil, reflets, brume, post-traitement, poussière
+  render/          ciel HDRI, soleil, reflets, brume, matières, post-traitement, poussière
   ui/              compteur FPS, compteurs de rendu et écrans d'information
   world/           terrain généré par une graine et végétation instanciée
   pwa/             enregistrement du service worker
@@ -157,19 +157,32 @@ void startEngine(app, async (context) => {
 ### Rendu
 
 ```ts
-const atmosphere = context.createAtmosphere({ sunElevation: 10, sunAzimuth: 60 }); // degrés
-const image = context.createPostProcess({ exposure: 0.9, bloomStrength: 0.15 });
+const hdri = await loadHdri('./hdri/quarry_01_1k.hdr'); // facultatif : sans lui, le ciel est calculé
+const atmosphere = context.createAtmosphere({ sunElevation: 10, sunAzimuth: 60 }, hdri); // degrés
+const image = context.createPostProcess({ exposure: 0.9, motionBlur: 0.5 });
 atmosphere.tune({ visibility: 300 }); // tout se règle à chaud
 ```
 
-Le ciel, les ombres, les reflets et la brume viennent du même soleil, sans fichier HDR. Le tone-mapping ACES est
-actif partout ; le reste dépend du palier :
+- **Éclairage par HDRI.** Le ciel, les reflets, la lumière ambiante et la brume viennent du panorama. Il est tourné et étiré
+  pour que son soleil tombe à l'endroit réglé ; la lumière directe et ses ombres remplacent le soleil de la photo.
+- **Brume.** Elle stagne au sol sur `hazeHeight` mètres et laisse dépasser les sommets.
+- **Matières.** `createSurfaceMaterial` donne à un objet une normale, une rugosité et des creux, projetés sans
+  coordonnées UV : `rock`, `soil`, `wood`, `metal` ou `grain`. Vernis (`clearcoat`) et poussière (`dust`) en option.
+  `applySurfaces` fait de même sur un `.glb`, matériau par matériau, en gardant ses textures.
+- **Image.** Occlusion ambiante, ombres de contact, reflets de la scène, anticrénelage temporel, flou de mouvement, halo,
+  netteté, rendu cinéma (`aces`, `agx` ou `neutral`), contraste, saturation, vignettage et grain. Réglages :
+  `PostProcessSettings`. Le flou de mouvement est coupé si le système demande de limiter les animations.
+- **Voiles transparents.** Appeler `keepScreenData(material)` sur une fumée ou une ombre peinte, sinon elle
+  fausse l'occlusion et le flou de ce qu'elle recouvre.
+- **Canvas.** Avec `createPostProcess`, passer `{ antialias: false }` à `startEngine` : la chaîne a son propre anticrénelage.
 
-| Palier | Ombres (par cascade, 2 cascades) | Portée | Bloom et vignettage | Antialiasing |
-| --- | --- | --- | --- | --- |
-| `low` | 1024 px, bords nets | 45 m | non | non |
-| `medium` | 2048 px, bords doux | 80 m | oui | oui |
-| `high` | 4096 px, bords doux | 140 m | oui | oui |
+| Palier | Ombres (par cascade, 2 cascades) | Portée | Occlusion, contact | Reflets de la scène | Flou de mouvement | Anticrénelage |
+| --- | --- | --- | --- | --- | --- | --- |
+| `low` | 1024 px, bords nets | 45 m | non | non | non | non |
+| `medium` | 2048 px, bords doux | 80 m | 8 et 6 échantillons | non | 6 échantillons | temporel |
+| `high` | 4096 px, bords doux | 140 m | 16 et 12 échantillons | oui | 10 échantillons | temporel |
+
+Le palier `low` garde l'éclairage HDRI, les matières et le rendu cinéma, mais pas les autres effets d'image.
 
 `Puffs` dessine poussière et fumée. `TSL` donne accès aux shaders de Three.js pour les matériaux du jeu.
 
@@ -292,9 +305,15 @@ zoomer. `/studio.html?asset=assets/crate.glb` ouvre directement un asset du jeu.
   100 ms au plus : sous 10 FPS, le jeu ralentit au lieu de sauter.
 - **Qualité.** Le palier est déduit de la famille de GPU. Pour le forcer : `?quality=low`, `medium`
   ou `high`. Plafonds de densité d'écran : 1, 1,5 et 2.
+- **Résolution adaptative.** Sous 50 FPS pendant une seconde, l'image est calculée jusqu'à 40 % plus petite dans chaque
+  dimension, puis remonte quand c'est possible. Inactive en rendu émulé et pendant un clip.
 - **WebGPU obligatoire.** Sans WebGPU, ou si le GPU est perdu en cours de jeu, un message s'affiche.
   Il n'y a pas de repli sur WebGL2.
 - **HTTPS.** WebGPU et l'installation exigent HTTPS ou `localhost`. Une adresse du type
   `http://192.168.x.x` ne fonctionne donc pas depuis un téléphone.
 - **FPS dans `verify`.** Le GPU y est émulé par le processeur : ce chiffre ne reflète pas les
   performances réelles.
+
+## Crédits
+
+Panorama `quarry_01` : [Poly Haven](https://polyhaven.com/a/quarry_01), licence CC0.

@@ -15,9 +15,11 @@ import {
 import {
   attribute,
   cameraPosition,
+  cameraViewMatrix,
   distance,
   float,
   mix,
+  normalGeometry,
   normalViewGeometry,
   positionGeometry,
   positionLocal,
@@ -25,7 +27,10 @@ import {
   time,
   uniform,
   vec3,
+  vec4,
 } from 'three/tsl';
+import { sampleSurface } from '../../render/surface-material.ts';
+import { setTranslucency } from '../../render/sun-light.ts';
 import type { QualitySettings } from '../../gpu/quality.ts';
 import type { Terrain } from '../terrain/terrain.ts';
 import { growCell, type Clearing, type PlantCell } from './placement.ts';
@@ -206,7 +211,7 @@ export class Vegetation {
   }
 
   #createMaterial(species: PlantSpecies, height: number, view: number): MeshStandardNodeMaterial {
-    const material = new MeshStandardNodeMaterial({ roughness: 0.9, side: DoubleSide });
+    const material = new MeshStandardNodeMaterial({ side: DoubleSide });
     const traits = attribute<'vec2'>('traits', 'vec2');
     const rise = positionGeometry.y.div(height).clamp(0, 1);
 
@@ -226,7 +231,10 @@ export class Vegetation {
       ? mix(this.#groundColor.mul(0.7), plant, smoothstep(0, 0.75, rise))
       : plant;
     // Même normale sur les deux faces : une feuille vue de dos ne devient pas noire.
-    material.normalNode = normalViewGeometry;
+    const fibers = sampleSurface('wood', positionGeometry.div(0.35), normalGeometry, false);
+    material.normalNode = normalViewGeometry.add(cameraViewMatrix.mul(vec4(fibers.bend, 0)).xyz.mul(0.5)).normalize();
+    material.roughnessNode = fibers.rough.mul(0.2).add(0.72);
+    if (species.translucency) setTranslucency(material, float(species.translucency));
     return material;
   }
 

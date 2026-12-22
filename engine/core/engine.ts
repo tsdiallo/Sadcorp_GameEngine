@@ -1,6 +1,8 @@
 import { Terrain, type TerrainOptions } from '../world/terrain/terrain.ts';
 import { Vegetation, type VegetationOptions } from '../world/vegetation/vegetation.ts';
 import { ClipRecorder, type ClipRecorderOptions } from '../capture/clip-recorder.ts';
+import { AdaptiveResolution } from '../gpu/adaptive-resolution.ts';
+import type { Hdri } from '../assets/load-hdri.ts';
 import { Atmosphere, type AtmosphereSettings } from '../render/atmosphere.ts';
 import { PostProcess, type PostProcessSettings } from '../render/post-process.ts';
 import { BasicShadowMap, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, type ToneMapping } from 'three/webgpu';
@@ -42,9 +44,9 @@ export interface GameContext {
   createPhysics(options?: PhysicsOptions): Promise<Physics>;
   createInput<Action extends string>(options: InputOptions<Action>): Input<Action>;
   createCameraRig(options: CameraRigOptions): CameraRig;
-  /** Ciel, soleil, reflets et brume, dosés selon le palier GPU. */
-  createAtmosphere(settings?: Partial<AtmosphereSettings>): Atmosphere;
-  /** Tone-mapping ACES, bloom et vignettage, dosés selon le palier GPU. */
+  /** Ciel, soleil, reflets et brume, dosés selon le palier GPU. Avec un `hdri`, la photo fournit ciel et reflets. */
+  createAtmosphere(settings?: Partial<AtmosphereSettings>, hdri?: Hdri): Atmosphere;
+  /** Rendu cinéma à tous les paliers ; occlusion, reflets, anticrénelage temporel et halo si le GPU suit. */
   createPostProcess(settings?: Partial<PostProcessSettings>): PostProcess;
   /** Terrain généré par une graine, avec son collider si `createPhysics` a déjà été appelé. */
   createTerrain(options?: TerrainOptions): Terrain;
@@ -80,6 +82,8 @@ export interface EngineOptions {
   readonly quality?: QualityTier;
   /** Compression des hautes lumières. Désactivée par défaut. */
   readonly toneMapping?: ToneMapping;
+  /** `false` retire l'anticrénelage du canvas : inutile avec `createPostProcess`, qui a le sien. */
+  readonly antialias?: boolean;
 }
 
 export interface EngineStats {
@@ -91,6 +95,8 @@ export interface EngineStats {
   /** Appels de dessin de la dernière image, ombres et post-traitement compris. */
   readonly drawCalls: number;
   readonly triangles: number;
+  /** Part de la résolution maximale du palier, abaissée si l'image ralentit. */
+  readonly resolution: number;
   /** Plantes affichées. */
   readonly instances: number;
 }
@@ -161,7 +167,7 @@ async function run(
 ): Promise<Engine> {
   const quality = resolveQuality(gpu, options.quality);
 
-  const renderer = new WebGPURenderer({ device, antialias: quality.antialias });
+  const renderer = new WebGPURenderer({ device, antialias: options.antialias ?? quality.antialias });
   renderer.toneMapping = options.toneMapping ?? NoToneMapping;
   renderer.shadowMap.enabled = quality.shadowMapSize > 0;
   renderer.shadowMap.type = quality.softShadows ? PCFShadowMap : BasicShadowMap;
@@ -171,7 +177,8 @@ async function run(
   const audio = new AudioManager();
   const hitstop = new Hitstop();
   const shake = new ScreenShake();
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) shake.scale = 0.3;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reducedMotion) shake.scale = 0.3;
   const feel: Feel = {
     hitstop: (ms) => hitstop.trigger(ms),
     screenShake: (intensity, duration) => shake.trigger(intensity, duration),
@@ -206,11 +213,12 @@ async function run(
   const camera = new PerspectiveCamera(50, 1, 0.1, 200);
 
   let pixelRatio = 0;
+  const resolution = new AdaptiveResolution();
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = container;
     if (width === 0 || height === 0) return;
     pixelRatio = window.devicePixelRatio;
-    renderer.setPixelRatio(Math.min(pixelRatio, quality.maxPixelRatio));
+    renderer.setPixelRatio(Math.min(pixelRatio, quality.maxPixelRatio) * resolution.scale);
     renderer.setSize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -257,13 +265,14 @@ async function run(
       once(rig, 'createCameraRig');
       return (rig = new CameraRig(camera, rigOptions));
     },
-    createAtmosphere(settings = {}) {
+    createAtmosphere(settings = {}, hdri) {
       once(atmosphere, 'createAtmosphere');
-      return (atmosphere = new Atmosphere(renderer, scene, quality, settings));
+      return (atmosphere = new Atmosphere(renderer, scene, quality, settings, hdri ?? null));
     },
     createPostProcess(settings = {}) {
       once(postProcess, 'createPostProcess');
-      return (postProcess = new PostProcess(renderer, scene, camera, quality, settings));
+      const sunDirection = () => atmosphere?.sunDirection ?? null;
+      return (postProcess = new PostProcess({ renderer, scene, camera, quality, sunDirection, reducedMotion }, settings));
     },
     createTerrain(terrainOptions = {}) {
       once(terrain, 'createTerrain');
@@ -323,6 +332,9 @@ async function run(
   await renderer.setAnimationLoop((nowMs: number) => {
     if (stopped) return;
     try {
+      // Un rendu émulé n'a rien à y gagner ; un clip garde sa taille du début à la fin.
+      if (recorder?.recording) resolution.hold();
+      else if (!gpu.isFallback && resolution.frame(nowMs)) resize();
       // Changement d'écran ou de zoom sans changement de taille du conteneur.
       if (window.devicePixelRatio !== pixelRatio) resize();
       input?.poll();
@@ -332,7 +344,7 @@ async function run(
       game.render?.(alpha);
       vegetation?.update(camera);
       shake.during(camera, nowMs, () => {
-        if (!postProcess?.render()) renderer.render(scene, camera);
+        if (!postProcess?.render(nowMs)) renderer.render(scene, camera);
       });
       const { drawCalls, triangles } = renderer.info.render;
       drawStats = { drawCalls, triangles, instances: vegetation?.instances ?? 0 };
@@ -350,7 +362,7 @@ async function run(
     quality,
     gpu,
     get stats() {
-      return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs, frozenSteps, ...drawStats };
+      return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs, frozenSteps, resolution: resolution.scale, ...drawStats };
     },
     async dispose() {
       if (stopped) return;

@@ -131,13 +131,15 @@ function comparePixels(page, first, second) {
         }),
       );
       const colors = new Set();
-      let changed = 0;
+      let [changed, total, light] = [0, 0, 0];
       for (let i = 0; i < a.length; i += 4) {
         colors.add((a[i] << 16) | (a[i + 1] << 8) | a[i + 2]);
         const delta = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
         if (delta > 30) changed += 1;
+        total += delta / 3;
+        light += (b[i] + b[i + 1] + b[i + 2] - a[i] - a[i + 1] - a[i + 2]) / 3;
       }
-      return { colors: colors.size, changedRatio: changed / (a.length / 4) };
+      return { colors: colors.size, changedRatio: changed / (a.length / 4), mean: total / (a.length / 4), brighter: light / (a.length / 4) };
     },
     [first.toString('base64'), second.toString('base64')],
   );
@@ -331,7 +333,7 @@ try {
       assert(colors > 200, `Image presque unie (${colors} couleurs) : la scène n'est pas rendue`);
       const width = await page.locator('canvas').evaluate((canvas) => canvas.width);
       assert(width === 960, `Largeur de rendu ${width} px au lieu de 960 : plafond DPR non respecté`);
-      return [`scène rendue avec ombres et antialiasing (${colors} couleurs)`, 'densité plafonnée à 2'];
+      return [`scène rendue avec ombres et post-traitement (${colors} couleurs)`, 'densité plafonnée à 2'];
     },
   );
 
@@ -368,6 +370,40 @@ try {
         `${Math.max(...added)} appels de dessin ajoutés au plus, ombres comprises (limite : 15)`,
       ];
     });
+
+  /** Coupe chaque effet seul, sur une scène figée : l'image doit changer bien plus que d'une image à l'autre. */
+  const effects = () => scenario('Effets d\'image (palier high)', { viewport: { width: 400, height: 225 } }, async (page) => {
+    await openGame(page, url, '&quality=high');
+    await page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)) { visibility: hidden !important }' });
+    const usual = JSON.parse(readFileSync(join(ROOT, 'games/sandbox-demo/config.json'), 'utf8')).image;
+    const shoot = async (settings) => {
+      await page.evaluate(async (next) => {
+        const { image, vegetation: plants } = window.__SANDBOX__;
+        plants.object.visible = false; // L'herbe, plus fine qu'un pixel ici, scintille et noierait la mesure.
+        image.tune(next);
+        for (let i = 0; i < 8; i += 1) await new Promise(requestAnimationFrame);
+      }, { ...usual, grain: 0, ...settings });
+      return page.screenshot({ clip: { x: 140, y: 85, width: 120, height: 90 } }); // La voiture et son ombre.
+    };
+    await shoot({}); // La voiture finit de se poser.
+    const reference = await shoot({});
+    const noise = await comparePixels(page, reference, await shoot({}));
+    const found = [];
+    const check = (name, change, limit) => {
+      assert(change > limit, `${name} ne change pas l'image : écart ${change.toFixed(3)}, minimum ${limit.toFixed(3)}`);
+      found.push(`${name} ${change.toFixed(2)}`);
+    };
+    // Couper une ombre ne peut qu'éclaircir, alors que le bruit s'annule en moyenne.
+    for (const name of ['ambientOcclusion', 'contactShadows']) {
+      const { brighter } = await comparePixels(page, reference, await shoot({ [name]: 0 }));
+      check(name, brighter, Math.max(0.05, Math.abs(noise.brighter) * 2));
+    }
+    for (const [name, value] of Object.entries({ reflections: 8, bloomStrength: 1, saturation: 0, contrast: 1.5, sharpness: 1 })) {
+      const { mean } = await comparePixels(page, reference, await shoot({ [name]: value }));
+      check(name, mean, noise.mean * 1.25);
+    }
+    return [`écart moyen par effet : ${found.join(', ')} (bruit : ${noise.mean.toFixed(2)}, signé ${noise.brighter.toFixed(3)})`];
+  });
 
   const relief = () => scenario('Voiture lancée hors piste sur le relief', { viewport: TINY }, async (page) => {
     await openGame(page, url);
@@ -833,7 +869,7 @@ try {
   if (IS_DEMO) {
     await together([vegetation('high', 5000, 14_000), vegetation('medium', 2500, 6000), vegetation('low', 500, 2000), relief]);
   }
-  await together([highTier, deviceLoss, ...unsupported]);
+  await together([highTier, deviceLoss, ...unsupported, ...(IS_DEMO ? [effects] : [])]);
   if (IS_DEMO) {
     await together([
       autoplay('desktop', { viewport: DESKTOP }),

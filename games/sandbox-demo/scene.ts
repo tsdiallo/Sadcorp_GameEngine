@@ -1,4 +1,4 @@
-import { createSteppePlants, loadAsset, THREE, type CameraMode, type Game, type GameContext, type PhysicsBody } from '@engine';
+import { applySurfaces, createSteppePlants, loadAsset, loadHdri, THREE, type SurfaceOptions, type CameraMode, type Game, type GameContext, type PhysicsBody } from '@engine';
 import { createCar } from './car.ts';
 import { config } from './config.ts';
 import { createDecor } from './decor.ts';
@@ -14,6 +14,12 @@ const CRATES: readonly (readonly [x: number, level: number, z: number, turn: num
   [START.x + 5.2, 0, 27.4, 0.5],
   [START.x + 3.4, 0, 28.6, -0.3],
 ];
+const CRATE_WOOD: SurfaceOptions = { surface: 'wood', size: 0.9, relief: 0.8, wear: 0.15, cavity: 0.5 };
+const CRATE_PARTS: Readonly<Record<string, SurfaceOptions>> = {
+  Bois: CRATE_WOOD,
+  Acier: { surface: 'metal', size: 0.5, wear: 0.2, cavity: 0.2 },
+  'Peinture orange': { surface: 'grain', size: 0.25, relief: 0.5, wear: 0.15, cavity: 0.1 },
+};
 const MODES: readonly CameraMode[] = ['tps', 'topdown', 'chase'];
 const IMPACT_PAUSE = 0.5; // s : un carambolage ne doit pas enchaîner les arrêts sur image
 const AUTO_ALIGN = 1.2; // s sans regarder avant que la vue libre revienne derrière la voiture
@@ -22,12 +28,15 @@ const turnBetween = (from: number, to: number) => Math.atan2(Math.sin(to - from)
 
 /** Scène vitrine du moteur : voiture de rallye, soleil rasant, pilote automatique et clip vidéo. */
 export async function createDemoScene(context: GameContext): Promise<Game> {
-  const { scene, feel, overlay } = context;
-  const [physics, carAsset, crateAsset] = await Promise.all([
+  const { scene, feel, overlay, quality } = context;
+  const [physics, carAsset, crateAsset, hdri] = await Promise.all([
     context.createPhysics(),
     loadAsset('./assets/rally-car.glb'),
     loadAsset('./assets/crate.glb'),
+    loadHdri('./hdri/quarry_01_1k.hdr'),
   ]);
+
+  applySurfaces(crateAsset.object, CRATE_PARTS, CRATE_WOOD, quality.tier !== 'low');
 
   const input = context.createInput<DemoAction>({
     actions: {
@@ -44,13 +53,13 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
   });
   const hud = createHud(overlay, input);
   const recorder = context.createClipRecorder({ name: 'sandbox-demo', maxSeconds: 10 });
-  const atmosphere = context.createAtmosphere(config.current.atmosphere);
+  const atmosphere = context.createAtmosphere(config.current.atmosphere, hdri);
   const image = context.createPostProcess(config.current.image);
 
   const terrain = context.createTerrain({ settings: config.current.terrain, path: TRACK_PATH });
   const decor = createDecor(context, physics, terrain);
   const vegetation = context.createVegetation(terrain, { species: createSteppePlants(), clearings: decor.clearings });
-  const car = createCar(scene, physics, terrain, carAsset);
+  const car = createCar(context, physics, terrain, carAsset);
   const { vehicle } = car;
 
   const findCrateHomes = () =>
@@ -145,7 +154,7 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
 
   if (new URLSearchParams(location.search).has('debug')) {
     // Lu par `npm run verify` et pratique dans la console.
-    Object.assign(window, { __SANDBOX__: { vehicle, crates, posts: decor.posts, rig, physics, terrain, vegetation, input, recorder, config, audio: feel.audio } });
+    Object.assign(window, { __SANDBOX__: { vehicle, image, crates, posts: decor.posts, rig, physics, terrain, vegetation, input, recorder, config, audio: feel.audio } });
   }
 
   return {

@@ -20,6 +20,8 @@ export interface PlantSpecies {
   readonly shadowLods: number;
   /** La base prend la couleur du sol : l'espèce s'y fond de loin. */
   readonly blendsWithGround?: boolean;
+  /** Part de la lumière du soleil qui traverse les feuilles, de 0 à 1. */
+  readonly translucency?: number;
 }
 
 type Point = readonly [x: number, y: number, z: number];
@@ -155,6 +157,7 @@ export function createSteppePlants(): readonly PlantSpecies[] {
       share: 0.015,
       habitat: { slope: [0, 20], height: anywhere, clearance: 9, clump: 0.9, scale: [0.8, 1.5] },
       sway: 0.12,
+      translucency: 0.45,
       shadowLods: 2,
     },
     {
@@ -165,6 +168,7 @@ export function createSteppePlants(): readonly PlantSpecies[] {
       share: 0.065,
       habitat: { slope: [0, 28], height: anywhere, clearance: 5.6, clump: 0.7, scale: [0.6, 1.6] },
       sway: 0.05,
+      translucency: 0.4,
       shadowLods: 1,
     },
     {
@@ -175,6 +179,7 @@ export function createSteppePlants(): readonly PlantSpecies[] {
       share: 0.92,
       habitat: { slope: [0, 34], height: anywhere, clearance: 4.1, clump: 0.35, scale: [0.7, 1.5] },
       sway: 0.16,
+      translucency: 0.7,
       shadowLods: 0,
       blendsWithGround: true,
     },

@@ -33,6 +33,7 @@
     "environmentIntensity": 1,
     "dust": 1.8,
     "visibility": 230,
+    "hazeHeight": 45,
     "groundColor": "#9a6a45"
   },
   "terrain": {
@@ -54,10 +55,19 @@
   },
   "image": {
     "exposure": 0.85,
+    "toneMapping": "aces",
+    "contrast": 1.04,
+    "saturation": 1.05,
     "bloomStrength": 0.16,
     "bloomRadius": 0.5,
     "bloomThreshold": 1.4,
-    "vignette": 0.3
+    "ambientOcclusion": 1,
+    "contactShadows": 0.85,
+    "reflections": 1,
+    "motionBlur": 0.5,
+    "sharpness": 0.25,
+    "vignette": 0.3,
+    "grain": 0.25
   },
   "dust": {
     "color": "#d9a878",
