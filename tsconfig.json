@@ -11,10 +11,11 @@
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
     "paths": { "@engine": ["./engine/index.ts"] }
   },
-  "include": ["engine", "games", "tools", "tests", "vite.config.ts"]
+  "include": ["engine", "games", "studio", "tools", "tests", "vite.config.ts"]
 }

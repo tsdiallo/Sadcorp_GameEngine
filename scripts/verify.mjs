@@ -5,29 +5,21 @@
  * WebGPU est émulé par le processeur (SwiftShader) pour un résultat identique sur toutes
  * les machines : le FPS affiché ici ne dit rien des performances sur un vrai GPU.
  */
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { openInStudio, photograph, renderContactSheet, startStudioServer } from './contact-sheet.mjs';
+import { assert, WEBGPU_ARGS } from './lib.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const GAME = process.env.GAME ?? 'sandbox-demo';
 const OUT = join(ROOT, 'artifacts', 'verify');
-const WEBGPU_ARGS = [
-  '--enable-unsafe-webgpu',
-  '--use-webgpu-adapter=swiftshader',
-  // Sous Linux sans GPU, Chromium perd le device au premier affichage si Vulkan n'est pas actif partout.
-  ...(process.platform === 'linux'
-    ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--use-vulkan=swiftshader']
-    : []),
-];
+const DEMO_ASSET = join(ROOT, 'games', 'sandbox-demo', 'public', 'assets', 'crate.glb');
 const STEP_MS = 1000 / 60;
-
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
-}
 
 /** Ouvre une page dans un profil neuf et échoue à la moindre erreur console, page ou réseau. */
 async function scenario(name, { initScript, ...options }, run) {
@@ -143,6 +135,15 @@ function comparePixels(page, first, second) {
   );
 }
 
+async function assertAllDifferent(page, images, minRatio, label) {
+  for (const [i, first] of images.entries()) {
+    for (const second of images.slice(i + 1)) {
+      const { changedRatio } = await comparePixels(page, first, second);
+      assert(changedRatio > minRatio, `Deux ${label} donnent la même image`);
+    }
+  }
+}
+
 mkdirSync(OUT, { recursive: true });
 const captures = [];
 const capture = (suffix) => {
@@ -152,6 +153,7 @@ const capture = (suffix) => {
 };
 
 const server = await preview({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'warn' });
+let studioServer;
 let serverClosed = false;
 const closeServer = async () => {
   if (serverClosed) return;
@@ -161,6 +163,7 @@ const closeServer = async () => {
 
 try {
   const url = server.resolvedUrls.local[0];
+  studioServer = await startStudioServer();
 
   await scenario('Jeu avec WebGPU', {}, async (page) => {
     await openGame(page, url);
@@ -254,10 +257,53 @@ try {
     }),
   );
 
-  // Sans mesure de cadence, ces scénarios peuvent partager le processeur.
-  const results = await Promise.allSettled([highTier, deviceLoss, ...unsupported].map((run) => run()));
-  const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason.message] : []));
-  if (failures.length) throw new Error(failures.join('\n  '));
+  const studio = () => scenario('Chambre Noire et planche-contact', {}, async (page) => {
+    const report = JSON.parse(
+      execFileSync(process.execPath, [join(ROOT, 'scripts', 'check-asset.mjs'), DEMO_ASSET], { encoding: 'utf8' }),
+    );
+    assert(report.status === 'ok', `Asset de démonstration « ${report.status} » au lieu de « ok »`);
+
+    const info = await openInStudio(page, studioServer.url, DEMO_ASSET);
+    await page.getByRole('button', { name: 'Face', exact: true }).click();
+    const shots = [];
+    for (const name of ['Studio neutre', 'Soleil rasant doré', 'Midi extérieur net']) {
+      const button = page.getByRole('button', { name });
+      await button.click();
+      assert((await button.getAttribute('aria-pressed')) === 'true', `Éclairage « ${name} » non activé`);
+      shots.push(await photograph(page));
+    }
+    await assertAllDifferent(page, shots, 0.2, 'éclairages');
+
+    await page.getByRole('button', { name: 'Collider' }).click();
+    const withCollider = await photograph(page);
+    await assertAllDifferent(page, [shots[2], withCollider], 0.001, 'affichages avec et sans collider');
+    await page.getByRole('button', { name: 'Collider' }).click();
+
+    await page.locator('#file').setInputFiles({
+      name: 'faux.glb',
+      mimeType: 'model/gltf-binary',
+      buffer: Buffer.from('ceci n’est pas un modèle 3D'),
+    });
+    await page.locator('#info[data-state=error]').waitFor({ timeout: 5000 });
+
+    const tiles = await renderContactSheet(page, report, capture('-planche-contact'));
+    assert(tiles.length === 6, `${tiles.length} vues au lieu de 6`);
+    await assertAllDifferent(page, tiles.map(({ image }) => image), 0.01, 'vues de la planche');
+    return [
+      `check-asset : ${report.status}, ${report.triangles} triangles, ${report.sizeMb} Mo`,
+      `asset chargé : ${info}`,
+      '3 éclairages distincts, collider affichable, fichier invalide refusé proprement',
+      'planche-contact de 6 vues distinctes',
+    ];
+  });
+
+  /** Lance des scénarios ensemble : réservé à ceux qui ne mesurent pas de cadence. */
+  const together = async (runs) => {
+    const results = await Promise.allSettled(runs.map((run) => run()));
+    const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason.message] : []));
+    if (failures.length) throw new Error(failures.join('\n  '));
+  };
+  await together([highTier, deviceLoss, ...unsupported]);
 
   // En dernier : ce scénario arrête le serveur pour prouver le fonctionnement hors ligne.
   // Chromium complet obligatoire : le « headless shell » par défaut ne signale jamais aucun
@@ -270,7 +316,7 @@ try {
       });
     },
   };
-  await scenario('Installation PWA et hors ligne', pwaOptions, async (page, context) => {
+  const pwa = () => scenario('Installation PWA et hors ligne', pwaOptions, async (page, context) => {
     await openGame(page, url);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
       timeout: 10_000,
@@ -290,6 +336,7 @@ try {
     await openGame(page, url);
     return ["installation proposée par le navigateur (beforeinstallprompt)", 'le jeu redémarre serveur coupé'];
   });
+  await together([pwa, studio]);
 
   console.log(`\n✓ Vérification réussie\n  Captures :\n    ${captures.join('\n    ')}`);
 } catch (error) {
@@ -297,4 +344,5 @@ try {
   process.exitCode = 1;
 } finally {
   await closeServer();
+  await studioServer?.close();
 }

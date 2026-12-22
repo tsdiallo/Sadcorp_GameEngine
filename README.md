@@ -5,7 +5,7 @@ Three.js (WebGPU), Vite et TypeScript.
 
 ## Démarrer
 
-Node 22.12 ou plus récent.
+Node 22.18 ou plus récent.
 
 ```sh
 npm install
@@ -19,9 +19,12 @@ npm run dev
 | `npm run build` | Contrôle des types, puis build dans `dist/<jeu>/` |
 | `npm run preview` | Sert le build, pour tester l'installation PWA |
 | `npm test` | Tests unitaires |
+| `npm run check-asset -- <fichier.glb>` | Rapport JSON sur un asset |
+| `npm run contact-sheet -- <fichier.glb>` | Planche-contact PNG, 6 angles |
+| `npm run make-demo-asset` | Régénère la caisse de démonstration |
 | `npm run verify` | Isolation, tests, build, puis contrôle headless avec captures dans `artifacts/verify/` |
 
-Toutes ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GAME=mon-jeu npm run dev`
+Les commandes de jeu ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GAME=mon-jeu npm run dev`
 (PowerShell : `$env:GAME='mon-jeu'; npm run dev`).
 
 ## Organisation
@@ -29,17 +32,19 @@ Toutes ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GAME=mon-jeu npm
 ```
 engine/            moteur réutilisable, sans code propre à un jeu
   index.ts         API publique, seul module importable par un jeu
+  assets/          chargement et normalisation des .glb
   core/            démarrage et boucle à pas fixe
   gpu/             détection WebGPU et paliers de qualité
   ui/              compteur FPS et écrans d'information
   pwa/             enregistrement du service worker
 games/<jeu>/       une application autonome par jeu
-tools/             génération du service worker au build
+studio/            Chambre Noire, outil de développement jamais livré aux joueurs
+tools/             plugins Vite et inspection des assets
 scripts/           contrôles en ligne de commande
 tests/             tests unitaires
 ```
 
-Un jeu n'importe que `@engine` et ses propres fichiers. `engine/` n'importe que Three.js et ses
+Un jeu n'importe que `@engine` et ses propres fichiers, la Chambre Noire aussi. `engine/` n'importe que Three.js et ses
 propres fichiers. `npm run check:boundaries` le vérifie.
 
 ## Créer un jeu
@@ -58,6 +63,43 @@ void startEngine(document.querySelector<HTMLElement>('#app')!, ({ scene, camera,
   };
 });
 ```
+
+## Assets `.glb`
+
+```ts
+const asset = await loadAsset('./assets/crate.glb', { height: 1.2 }); // options facultatives
+scene.add(asset.object); // origine au centre de la base, posée en y = 0
+asset.collider;          // { shape: 'box' | 'capsule', … } en mètres, séparé du visuel
+```
+
+Règles pour les outils et agents qui produisent des assets :
+
+- **Unité** : le mètre. L'échelle du fichier est conservée, sauf si `height` impose une hauteur.
+- **Orientation** : Y vers le haut, face avant vers +Z (réglages par défaut de l'export Blender,
+  avec un modèle qui regarde vers −Y).
+- **LOD** : nommer les objets `Nom_LOD0`, `Nom_LOD1`… du plus détaillé au plus simple.
+- **Fichier autonome** : textures intégrées, sans compression Draco, Meshopt ni KTX2.
+- **Collider** : capsule pour un objet élancé ou un personnage debout, boîte sinon. À forcer avec
+  l'option `collider`. Aucune physique n'y est attachée.
+
+### Contrôle automatique
+
+```sh
+npm run -s check-asset -- mon-asset.glb --max-triangles 20000 --max-mb 5 --out rapport.json
+```
+
+`-s` retire les lignes ajoutées par npm : la sortie est alors du JSON pur. Le champ `status` vaut `ok`,
+`warning` (budget dépassé, unité douteuse, matériau non PBR) ou `error` (fichier refusé). Seul `error`
+donne un code de sortie 1. Budgets par défaut : 50 000 triangles et 10 Mo.
+Les dimensions sont mesurées par le code du moteur, donc identiques à celles en jeu.
+
+### Chambre Noire
+
+`npm run dev`, puis ouvrir `/studio.html` et déposer un `.glb`. Glisser pour tourner, molette pour
+zoomer. `/studio.html?asset=assets/crate.glb` ouvre directement un asset du jeu.
+
+`npm run contact-sheet -- mon-asset.glb --light golden` écrit une planche dans
+`artifacts/contact-sheets/`. Éclairages : `neutral` (par défaut), `golden`, `noon`.
 
 ## Comportements à connaître
 

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "vite",
@@ -13,14 +13,19 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
+    "check-asset": "node scripts/check-asset.mjs",
+    "contact-sheet": "node scripts/contact-sheet.mjs",
+    "make-demo-asset": "node scripts/make-demo-asset.mjs",
     "verify": "npm run check:boundaries && npm run test && npm run build && node scripts/verify.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
     "playwright": "^1.63.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

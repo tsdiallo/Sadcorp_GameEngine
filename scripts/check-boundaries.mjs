@@ -1,9 +1,9 @@
 /**
  * Vérifie l'isolation moteur / jeux :
- *  - games/<jeu>/ n'importe que `@engine` et ses propres fichiers ;
+ *  - games/<jeu>/ et studio/ n'importent que `@engine` et leurs propres fichiers ;
  *  - engine/ n'importe que Three.js et ses propres fichiers.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseSync } from 'vite';
@@ -43,6 +43,7 @@ export function findViolations(root) {
   };
 
   check('engine', (name) => name === 'three' || name.startsWith('three/'));
+  if (existsSync(join(root, 'studio'))) check('studio', (name) => name === '@engine');
   for (const game of readdirSync(join(root, 'games'), { withFileTypes: true })) {
     if (game.isDirectory()) check(join('games', game.name), (name) => name === '@engine');
   }
