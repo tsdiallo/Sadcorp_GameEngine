@@ -24,8 +24,7 @@ function createRock(seed: number, detail: number): THREE.BufferGeometry {
 /** Butte de désert : talus en pente, puis falaise à étages et sommet plat. */
 function createMesa(seed: number): THREE.BufferGeometry {
   const PROFILE = [
-    // Jupe enterrée : le pied ne flotte pas quand le terrain descend sous la butte.
-    [1.32, -0.8], [1.25, -0.15], [0.98, 0.1], [0.74, 0.3], [0.62, 0.4], [0.6, 0.58], [0.55, 0.6], [0.53, 0.82], [0.47, 0.85], [0.45, 0.99], [0.4, 1],
+    [1.25, -0.15], [0.98, 0.1], [0.74, 0.3], [0.62, 0.4], [0.6, 0.58], [0.55, 0.6], [0.53, 0.82], [0.47, 0.85], [0.45, 0.99], [0.4, 1],
   ] as const;
   const SIDES = 40;
   const positions: number[] = [];
@@ -59,6 +58,8 @@ interface Placement {
   readonly turn: number;
   readonly scale: THREE.Vector3;
   readonly sink: number;
+  /** Rayon posé au sol, en mètres : l'objet descend au point le plus bas de cette emprise. */
+  readonly footprint?: number;
 }
 
 function createInstances(geometry: THREE.BufferGeometry, material: THREE.Material, places: readonly Placement[]) {
@@ -68,8 +69,13 @@ function createInstances(geometry: THREE.BufferGeometry, material: THREE.Materia
   mesh.castShadow = mesh.receiveShadow = true;
   /** Pose chaque exemplaire sur le relief actuel. */
   const settle = (terrain: Terrain) => {
-    places.forEach(({ x, z, turn, scale, sink }, i) => {
-      const position = new THREE.Vector3(x, terrain.height(x, z) - sink, z);
+    places.forEach(({ x, z, turn, scale, sink, footprint = 0 }, i) => {
+      let ground = terrain.height(x, z);
+      for (let k = 0; footprint > 0 && k < 24; k += 1) {
+        const reach = footprint * (k % 2 ? 1 : 0.6);
+        ground = Math.min(ground, terrain.height(x + Math.sin(k * 0.262) * reach, z + Math.cos(k * 0.262) * reach));
+      }
+      const position = new THREE.Vector3(x, ground - sink, z);
       mesh.setMatrixAt(i, new THREE.Matrix4().compose(position, new THREE.Quaternion().setFromAxisAngle(UP, turn), scale));
     });
     mesh.instanceMatrix.needsUpdate = true;
@@ -173,7 +179,7 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics, t
     const distance = between(150, 182);
     const height = between(16, 34);
     const scale = new THREE.Vector3(between(20, 42), height, between(18, 34));
-    return { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance, turn: random() * 6.28, scale, sink: 3 };
+    return { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance, turn: random() * 6.28, scale, sink: 0, footprint: Math.max(scale.x, scale.z) * 1.25 };
   });
   [1, 2].forEach((seed) => addInstances(createMesa(seed), stone, buttes.filter((_, i) => i % 2 === seed - 1)));
 
