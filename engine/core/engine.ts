@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, WebGPURenderer } from 'three/webgpu';
+import { NoToneMapping, PerspectiveCamera, Scene, WebGPURenderer, type ToneMapping } from 'three/webgpu';
 import { detectWebGpu } from '../gpu/detect.ts';
 import {
   isQualityTier,
@@ -34,6 +34,8 @@ export type GameFactory = (context: GameContext) => Game | Promise<Game>;
 export interface EngineOptions {
   /** Force un palier. Sinon : paramètre d'URL `?quality=`, puis détection automatique. */
   readonly quality?: QualityTier;
+  /** Compression des hautes lumières. Désactivée par défaut. */
+  readonly toneMapping?: ToneMapping;
 }
 
 export interface EngineStats {
@@ -109,6 +111,7 @@ async function run(
   const quality = resolveQuality(gpu, options.quality);
 
   const renderer = new WebGPURenderer({ device, antialias: quality.antialias });
+  renderer.toneMapping = options.toneMapping ?? NoToneMapping;
   renderer.shadowMap.enabled = quality.shadowMapSize > 0;
 
   let stopped = false;

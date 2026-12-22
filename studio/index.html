@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Chambre Noire</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+        --panel: #10131a;
+        --line: #3a4252;
+        --text: #eef1f7;
+        --muted: #aab3c4;
+        --accent: #ffb454;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #12161f;
+        color: var(--text);
+        font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+      }
+      /* La scène occupe l'espace au-dessus du panneau : rien ne masque l'asset. */
+      #stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        touch-action: none;
+        cursor: grab;
+      }
+      #stage:active {
+        cursor: grabbing;
+      }
+      #stage canvas {
+        display: block;
+      }
+      #panel {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 20px;
+        align-items: center;
+        max-height: 50%;
+        overflow: auto;
+        padding: 12px 14px max(12px, env(safe-area-inset-bottom));
+        border-top: 1px solid var(--line);
+        background: var(--panel);
+      }
+      #panel[hidden],
+      body.capture #panel,
+      body.capture #stage output {
+        display: none;
+      }
+      #info {
+        flex: 1 1 100%;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      #info[data-state='error'] {
+        color: #ffb3a7;
+      }
+      fieldset {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      legend {
+        float: left;
+        margin-right: 6px;
+        padding: 6px 0;
+        color: var(--muted);
+      }
+      button,
+      .file {
+        padding: 6px 11px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover,
+      .file:hover {
+        border-color: var(--muted);
+      }
+      button[aria-pressed='true'] {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #17120a;
+      }
+      .file input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      button:focus-visible,
+      .file:focus-within {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      body.dropping #stage {
+        outline: 3px dashed var(--accent);
+        outline-offset: -12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="stage"></main>
+    <section id="panel" aria-label="Réglages de la Chambre Noire" hidden>
+      <p id="info" role="status" data-state="empty">Dépose un fichier .glb ici, ou ouvre-le.</p>
+      <label class="file">Ouvrir un .glb<input id="file" type="file" accept=".glb" /></label>
+      <fieldset id="lightings"><legend>Éclairage</legend></fieldset>
+      <fieldset id="views"><legend>Vue</legend></fieldset>
+      <fieldset>
+        <legend>Affichage</legend>
+        <button id="turntable" type="button" aria-pressed="true">Rotation</button>
+        <button id="collider" type="button" aria-pressed="false">Collider</button>
+      </fieldset>
+    </section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

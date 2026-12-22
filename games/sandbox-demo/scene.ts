@@ -1,12 +1,12 @@
-import { THREE, type Game, type GameContext } from '@engine';
+import { loadAsset, THREE, type Game, type GameContext } from '@engine';
 
 const SPIN_SPEED = 0.8; // rad/s
 const BOB_SPEED = 1.6; // rad/s
 const BOB_HEIGHT = 0.25;
 const REST_HEIGHT = 1.7;
 
-/** Scène test : un sol, une forme animée, un éclairage ciel + soleil. */
-export function createSandboxScene({ scene, camera, quality }: GameContext): Game {
+/** Scène test : un sol, une forme animée, une caisse chargée en .glb, un éclairage ciel + soleil. */
+export async function createSandboxScene({ scene, camera, quality }: GameContext): Promise<Game> {
   const background = new THREE.Color('#1b2333');
   scene.background = background;
   scene.fog = new THREE.Fog(background, 14, 38);
@@ -48,6 +48,11 @@ export function createSandboxScene({ scene, camera, quality }: GameContext): Gam
   shape.castShadow = true;
   shape.receiveShadow = true;
   scene.add(shape);
+
+  const crate = await loadAsset('./assets/crate.glb');
+  crate.object.position.set(-2.2, 0, 0.6);
+  crate.object.rotation.y = 0.5;
+  scene.add(crate.object);
 
   // État simulé, séparé des objets 3D : le rendu interpole entre les deux derniers pas.
   let time = 0;

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { pwaServiceWorker } from './tools/pwa-plugin.ts';
+import { studioPage } from './tools/studio-plugin.ts';
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -20,6 +21,10 @@ export default defineConfig({
     // Correspondance exacte : `@engine/quoi-que-ce-soit` ne se résout pas.
     alias: [{ find: /^@engine$/, replacement: fromRoot('./engine/index.ts') }],
   },
+  optimizeDeps: {
+    // Déclarés d'avance : une découverte tardive rechargerait la page en pleine capture.
+    include: ['three/webgpu', 'three', 'three/addons/loaders/GLTFLoader.js'],
+  },
   server: { fs: { allow: [fromRoot('.')] } },
   build: {
     outDir: fromRoot(`./dist/${game}`),
@@ -28,6 +33,6 @@ export default defineConfig({
     // Three.js WebGPU pèse à lui seul près de 1 Mo minifié.
     chunkSizeWarningLimit: 1200,
   },
-  plugins: [pwaServiceWorker()],
+  plugins: [pwaServiceWorker(), studioPage(fromRoot('./studio'))],
   test: { root: fromRoot('.'), include: ['tests/**/*.test.ts'] },
 });
