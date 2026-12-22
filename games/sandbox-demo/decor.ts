@@ -1,86 +1,10 @@
-import { createTerrainGeometry, splitTerrain, THREE, TSL, type GameContext, type Physics, type PhysicsBody } from '@engine';
-import { createRandom, groundAt, noise, TERRAIN, TRACK_HALF_WIDTH, trackOffset, trackPoint } from './track.ts';
+import { createNoise, createRandom, createSurfaceMaterial, THREE, type SurfaceOptions, type Clearing, type GameContext, type Physics, type PhysicsBody, type Terrain } from '@engine';
+import { TRACK_HALF_WIDTH, trackOffset, trackPoint } from './track.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
-const NOISE_SIZE = 256;
+const noise = createNoise(0);
+const DUST = '#a06a45';
 const SUN_GAP = 1.05; // rad : direction du soleil dans config.json, laissée dégagée
-
-/** Bruit répétable, lu à plusieurs échelles par le sable : aucun fichier à télécharger. */
-function createNoiseTexture(anisotropy: number): THREE.DataTexture {
-  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE * 4);
-  const random = createRandom(11);
-  const layers = [8, 16, 32, 64, 128].map((cells) => ({
-    cells,
-    values: Float32Array.from({ length: cells * cells }, random),
-  }));
-  for (let y = 0; y < NOISE_SIZE; y += 1) {
-    for (let x = 0; x < NOISE_SIZE; x += 1) {
-      let [sum, weight] = [0, 0];
-      layers.forEach(({ cells, values }, octave) => {
-        const [u, v] = [(x / NOISE_SIZE) * cells, (y / NOISE_SIZE) * cells];
-        const [iu, iv] = [Math.floor(u), Math.floor(v)];
-        const [fu, fv] = [THREE.MathUtils.smoothstep(u - iu, 0, 1), THREE.MathUtils.smoothstep(v - iv, 0, 1)];
-        const at = (a: number, b: number) => values[((iv + b) % cells) * cells + ((iu + a) % cells)]!;
-        const { lerp } = THREE.MathUtils;
-        const share = 0.6 ** octave;
-        sum += share * lerp(lerp(at(0, 0), at(1, 0), fu), lerp(at(0, 1), at(1, 1), fu), fv);
-        weight += share;
-      });
-      const value = Math.round((sum / weight) * 255);
-      data.set([value, value, value, 255], (y * NOISE_SIZE + x) * 4);
-    }
-  }
-  const texture = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = anisotropy;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-/** Sable et piste de terre, mélangés selon la distance à l'axe de la piste. */
-function createGround(detailed: boolean): THREE.Group {
-  const geometry = createTerrainGeometry(TERRAIN);
-  const { position } = geometry.attributes as { position: THREE.BufferAttribute };
-  const offsets = Float32Array.from({ length: position.count }, (_, i) =>
-    THREE.MathUtils.clamp(trackOffset(position.getX(i), position.getZ(i)), -12, 12),
-  );
-  geometry.setAttribute('trackOffset', new THREE.BufferAttribute(offsets, 1));
-
-  const { attribute, bumpMap, color, float, mix, positionWorld, smoothstep, texture } = TSL;
-  const grain = createNoiseTexture(detailed ? 8 : 1);
-  const place = positionWorld.xz;
-  const broad = texture(grain, place.mul(0.011)).r;
-  const medium = texture(grain, place.mul(0.083)).r;
-  const fine = texture(grain, place.mul(0.61)).r;
-
-  const offset = attribute<'float'>('trackOffset', 'float').abs();
-  const onTrack = smoothstep(TRACK_HALF_WIDTH + 0.9, TRACK_HALF_WIDTH - 0.5, offset.add(medium.sub(0.5).mul(2.6)));
-  const rut = (at: number) => smoothstep(0.55, 0.1, offset.add(broad.sub(0.5).mul(0.9)).sub(at).abs());
-  const ruts = rut(0.85).max(rut(2.3).mul(0.6)).mul(onTrack);
-
-  const sand = mix(color('#b98352'), color('#dcae78'), smoothstep(0.3, 0.7, broad.mul(0.6).add(medium.mul(0.4))));
-  const earth = mix(color('#8d5f3d'), color('#a87650'), medium);
-  const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
-  material.colorNode = mix(sand, earth, onTrack)
-    .mul(mix(float(1), float(0.68), ruts))
-    .mul(fine.mul(0.35).add(0.82));
-  if (detailed) {
-    // Le soleil rasant révèle ce relief ; inutile de payer ce calcul au palier `low`.
-    const relief = fine.mul(0.035).add(medium.mul(0.16)).sub(ruts.mul(0.05));
-    material.normalNode = bumpMap(relief, float(1));
-  }
-  const ground = new THREE.Group();
-  for (const tile of splitTerrain(geometry, 9)) {
-    const mesh = new THREE.Mesh(tile, material);
-    mesh.receiveShadow = true;
-    mesh.castShadow = detailed;
-    ground.add(mesh);
-  }
-  return ground;
-}
 
 /** Rocher : sphère creusée par du bruit, facettes franches. */
 function createRock(seed: number, detail: number): THREE.BufferGeometry {
@@ -135,39 +59,30 @@ interface Placement {
   readonly turn: number;
   readonly scale: THREE.Vector3;
   readonly sink: number;
+  /** Rayon posé au sol, en mètres : l'objet descend au point le plus bas de cette emprise. */
+  readonly footprint?: number;
 }
 
 function createInstances(geometry: THREE.BufferGeometry, material: THREE.Material, places: readonly Placement[]) {
   const mesh = new THREE.InstancedMesh(geometry, material, places.length);
   const tint = new THREE.Color();
-  places.forEach(({ x, z, turn, scale, sink }, i) => {
-    const rotation = new THREE.Quaternion().setFromAxisAngle(UP, turn);
-    mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, groundAt(x, z) - sink, z), rotation, scale));
-    mesh.setColorAt(i, tint.setScalar(0.8 + 0.35 * noise(x * 3, z * 3)));
-  });
+  places.forEach(({ x, z }, i) => mesh.setColorAt(i, tint.setScalar(0.8 + 0.35 * noise(x * 3, z * 3))));
   mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
-}
-
-/** Touffe d'herbe sèche : quelques lames croisées. */
-function createTuft(): THREE.BufferGeometry {
-  const random = createRandom(5);
-  const positions: number[] = [];
-  const normals: number[] = [];
-  for (let i = 0; i < 16; i += 1) {
-    const angle = random() * Math.PI * 2;
-    const lean = 0.12 + random() * 0.4;
-    const height = 0.4 + random() * 0.45;
-    const [dx, dz] = [Math.sin(angle), Math.cos(angle)];
-    const width = 0.018;
-    positions.push(-dz * width, 0, dx * width, dz * width, 0, -dx * width, dx * lean, height, dz * lean);
-    // Normales vers le haut : la touffe prend la lumière d'un bloc, sans scintiller.
-    for (let k = 0; k < 3; k += 1) normals.push(dx * 0.4, 0.9, dz * 0.4);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  return geometry;
+  /** Pose chaque exemplaire sur le relief actuel. */
+  const settle = (terrain: Terrain) => {
+    places.forEach(({ x, z, turn, scale, sink, footprint = 0 }, i) => {
+      let ground = terrain.height(x, z);
+      for (let k = 0; footprint > 0 && k < 24; k += 1) {
+        const reach = footprint * (k % 2 ? 1 : 0.6);
+        ground = Math.min(ground, terrain.height(x + Math.sin(k * 0.262) * reach, z + Math.cos(k * 0.262) * reach));
+      }
+      const position = new THREE.Vector3(x, ground - sink, z);
+      mesh.setMatrixAt(i, new THREE.Matrix4().compose(position, new THREE.Quaternion().setFromAxisAngle(UP, turn), scale));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  };
+  return { mesh, settle };
 }
 
 /** Toile imprimée, dessinée au lancement. */
@@ -200,14 +115,24 @@ function createBanner(text: string): THREE.CanvasTexture {
 export interface Decor {
   /** Balises que la voiture peut renverser. */
   readonly posts: readonly PhysicsBody[];
+  /** Emprise des rochers : rien ne doit y pousser. */
+  readonly clearings: readonly Clearing[];
   reset(): void;
+  /** Repose tout le décor sur le relief, après un changement de terrain. */
+  settle(): void;
 }
 
 /** Décor modulaire : chaque élément est posé sur la piste par sa position le long du tracé. */
-export function createDecor({ scene, quality }: GameContext, physics: Physics): Decor {
+export function createDecor({ scene, quality }: GameContext, physics: Physics, terrain: Terrain): Decor {
   const detailed = quality.tier !== 'low';
-  scene.add(createGround(detailed));
-  physics.addTerrain({ ...TERRAIN, friction: 1 });
+  const surface = (options: SurfaceOptions) => createSurfaceMaterial(options, detailed);
+  /** Remet chaque élément à la hauteur du sol. Rempli au fil de la construction. */
+  const settlers: (() => void)[] = [];
+  const addInstances = (geometry: THREE.BufferGeometry, material: THREE.Material, places: readonly Placement[]) => {
+    const { mesh, settle } = createInstances(geometry, material, places);
+    scene.add(mesh);
+    settlers.push(() => settle(terrain));
+  };
 
   const random = createRandom(2026);
   const between = (min: number, max: number) => min + (max - min) * random();
@@ -222,7 +147,8 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics): 
     return places;
   };
 
-  const stone = new THREE.MeshStandardMaterial({ color: '#a06a48', roughness: 0.95, flatShading: true });
+  const stone = surface({ surface: 'rock', size: 2.6, relief: 1.1, cavity: 0.55, color: '#a8704c', roughness: 0.86, flatShading: true });
+  const cliff = surface({ surface: 'rock', size: 17, relief: 1.2, cavity: 0.6, color: '#ad7350', roughness: 0.9, flatShading: true });
   const rockShapes = [1, 2, 3].map((seed) => createRock(seed, 2));
   const pebbleShape = createRock(4, 1);
   const boulders = scatter(48, 125, 9, 60).map(({ x, z }): Placement => {
@@ -231,23 +157,23 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics): 
     return { x, z, turn: random() * 6.28, scale, sink: size * 0.12 };
   });
   rockShapes.forEach((shape, i) => {
-    scene.add(createInstances(shape, stone, boulders.filter((_, k) => k % rockShapes.length === i)));
+    addInstances(shape, stone, boulders.filter((_, k) => k % rockShapes.length === i));
   });
   for (const { x, z, turn, scale, sink } of boulders) {
     const size = scale.clone().multiply({ x: 1.6, y: 1.35, z: 1.6 });
-    const y = groundAt(x, z) - sink;
-    physics.add({
+    const body = physics.add({
       type: 'fixed',
-      position: { x, y, z },
+      position: { x, y: 0, z },
       rotation: new THREE.Quaternion().setFromAxisAngle(UP, turn),
       collider: { shape: 'box', center: { x: 0, y: size.y * 0.2, z: 0 }, size },
     });
+    settlers.push(() => body.teleport({ x, y: terrain.height(x, z) - sink, z }));
   }
   const pebbles = scatter(detailed ? 420 : 160, 120, 4.6, 26).map(({ x, z }): Placement => {
     const size = 0.07 + 0.24 * random() ** 3;
     return { x, z, turn: random() * 6.28, scale: new THREE.Vector3(size * 1.3, size, size), sink: size * 0.1 };
   });
-  scene.add(createInstances(pebbleShape, stone, pebbles));
+  addInstances(pebbleShape, stone, pebbles);
 
   // Buttes lointaines : elles donnent l'échelle et découpent l'horizon.
   // Aucune du côté du soleil : à cette hauteur, son ombre couvrirait la piste.
@@ -256,22 +182,14 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics): 
     const distance = between(150, 182);
     const height = between(16, 34);
     const scale = new THREE.Vector3(between(20, 42), height, between(18, 34));
-    return { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance, turn: random() * 6.28, scale, sink: 3 };
+    return { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance, turn: random() * 6.28, scale, sink: 0, footprint: Math.max(scale.x, scale.z) * 1.25 };
   });
-  [1, 2].forEach((seed) => scene.add(createInstances(createMesa(seed), stone, buttes.filter((_, i) => i % 2 === seed - 1))));
-
-  const straw = new THREE.MeshStandardMaterial({ color: '#c2a25e', roughness: 1, side: THREE.DoubleSide });
-  const tufts = scatter(detailed ? 700 : 220, 110, 5, 22).map(({ x, z }): Placement => {
-    const size = between(0.6, 1.5);
-    return { x, z, turn: random() * 6.28, scale: new THREE.Vector3(size, size, size), sink: 0.03 };
-  });
-  const grass = createInstances(createTuft(), straw, tufts);
-  grass.castShadow = detailed;
-  scene.add(grass);
+  [1, 2].forEach((seed) => addInstances(createMesa(seed), cliff, buttes.filter((_, i) => i % 2 === seed - 1)));
 
   // Balises : blanches à tête orange, à l'extérieur des virages et le long des lignes droites.
-  const white = new THREE.MeshStandardMaterial({ color: '#f1efe9', roughness: 0.6 });
-  const orange = new THREE.MeshStandardMaterial({ color: '#ff5a0a', roughness: 0.5 });
+  const painted = { surface: 'grain', size: 0.25, relief: 0.5, wear: 0.18, cavity: 0.1, anchor: 'local' } as const;
+  const white = surface({ ...painted, color: '#f1efe9', roughness: 0.5, dust: { height: 0.5, amount: 0.8, color: DUST } });
+  const orange = surface({ ...painted, color: '#ff5a0a', roughness: 0.42 });
   const poleShape = new THREE.BoxGeometry(0.13, 0.75, 0.13).translate(0, 0.375, 0);
   const headShape = new THREE.BoxGeometry(0.135, 0.3, 0.135).translate(0, 0.9, 0);
   const postHomes: { position: THREE.Vector3; rotation: THREE.Quaternion }[] = [];
@@ -283,7 +201,7 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics): 
       mesh.castShadow = mesh.receiveShadow = true;
       post.add(mesh);
     }
-    post.position.set(x, groundAt(x, z) + 0.01, z);
+    post.position.set(x, terrain.height(x, z) + 0.01, z);
     post.quaternion.setFromAxisAngle(UP, heading);
     scene.add(post);
     postHomes.push({ position: post.position.clone(), rotation: post.quaternion.clone() });
@@ -303,46 +221,54 @@ export function createDecor({ scene, quality }: GameContext, physics: Physics): 
     mesh.rotation.x = tilt;
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
-    mesh.updateWorldMatrix(true, false);
-    const position = mesh.getWorldPosition(new THREE.Vector3());
-    const rotation = mesh.getWorldQuaternion(new THREE.Quaternion());
-    physics.add({ type: 'fixed', position, rotation, friction: 1, collider: { shape: 'box', center: { x: 0, y: 0, z: 0 }, size } });
+    const place = () => {
+      mesh.updateWorldMatrix(true, false);
+      return [mesh.getWorldPosition(new THREE.Vector3()), mesh.getWorldQuaternion(new THREE.Quaternion())] as const;
+    };
+    const [position, rotation] = place();
+    const collider = { shape: 'box', center: { x: 0, y: 0, z: 0 }, size } as const;
+    const body = physics.add({ type: 'fixed', position, rotation, friction: 1, collider });
+    settlers.push(() => body.teleport(...place()));
   };
   const station = (at: number, side = 0) => {
     const { x, z, heading } = trackPoint(at, side);
     const group = new THREE.Group();
-    group.position.set(x, groundAt(x, z), z);
+    group.position.set(x, 0, z);
     group.rotation.y = heading;
     scene.add(group);
+    settlers.push(() => (group.position.y = terrain.height(x, z)));
     return group;
   };
 
   // Portique de départ.
-  const steel = new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.5, metalness: 0.6 });
+  const steel = surface({ surface: 'metal', size: 1.1, wear: 0.2, cavity: 0.15, color: '#3a4048', roughness: 0.42, metalness: 0.8 });
   const arch = station(0.075);
   const half = TRACK_HALF_WIDTH + 1.3;
   for (const side of [-1, 1]) {
     block(arch, new THREE.Vector3(0.45, 6, 0.45), new THREE.Vector3(side * half, 2.8, 0), steel);
     block(arch, new THREE.Vector3(1.1, 0.7, 1.4), new THREE.Vector3(side * half, 0.2, 0), orange);
   }
-  const cloth = new THREE.MeshStandardMaterial({ map: createBanner('SADCORP RALLY'), roughness: 0.8 });
+  const cloth = surface({ surface: 'grain', size: 0.4, map: createBanner('SADCORP RALLY'), roughness: 0.75 });
   const beam = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 0.45, 1.25, 0.3), [steel, steel, steel, steel, cloth, cloth]);
   beam.position.y = 5.2;
   beam.castShadow = beam.receiveShadow = true;
   arch.add(beam);
 
   // Tremplin : décalé sur un bord, on peut l'éviter.
-  const plank = new THREE.MeshStandardMaterial({ color: '#8a6238', roughness: 0.85 });
+  const plank = surface({ surface: 'wood', size: 1.3, relief: 1.2, wear: 0.2, cavity: 0.6, anchor: 'local', color: '#8f6840', roughness: 0.75 });
   const ramp = station(0.63, 1.7);
   block(ramp, new THREE.Vector3(3.2, 0.24, 7), new THREE.Vector3(0, 0.62, 0), plank, -0.21);
   for (const z of [0.6, 3]) {
     block(ramp, new THREE.Vector3(2.9, z * 0.3 + 0.4, 0.2), new THREE.Vector3(0, z * 0.13 + 0.15, z), steel);
   }
 
-  return {
-    posts,
-    reset() {
-      posts.forEach((post, i) => post.teleport(postHomes[i]!.position, postHomes[i]!.rotation));
-    },
+  const reset = () => posts.forEach((post, i) => post.teleport(postHomes[i]!.position, postHomes[i]!.rotation));
+  const settle = () => {
+    for (const settleOne of settlers) settleOne();
+    for (const { position } of postHomes) position.y = terrain.height(position.x, position.z) + 0.01;
+    reset();
   };
+  settle();
+  const clearings = boulders.map(({ x, z, scale }) => ({ x, z, radius: Math.max(scale.x, scale.z) * 0.85 }));
+  return { posts, clearings, reset, settle };
 }

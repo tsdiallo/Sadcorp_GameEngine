@@ -5,6 +5,8 @@
 export { loadAsset } from './assets/load-asset.ts';
 export type { AssetLod, AssetOptions, GameAsset } from './assets/build-asset.ts';
 export type { Collider, ColliderKind, Point3 } from './assets/collider.ts';
+export { loadHdri } from './assets/load-hdri.ts';
+export type { Hdri } from './assets/load-hdri.ts';
 export { AssetError } from './assets/glb.ts';
 export type { AssetErrorCode } from './assets/glb.ts';
 export { createConfig } from './config/config.ts';
@@ -51,12 +53,26 @@ export type {
   VehicleTuning,
   VehicleWheel,
 } from './physics/vehicle.ts';
-export { createTerrainGeometry, splitTerrain } from './assets/terrain-geometry.ts';
-export type { TerrainShape } from './assets/terrain-geometry.ts';
+export { createNoise, createRandom } from './world/random.ts';
+export type { Noise } from './world/random.ts';
+export { createTerrainGeometry, splitTerrain } from './world/terrain/geometry.ts';
+export type { TerrainShape } from './world/terrain/geometry.ts';
+export type { GroundSample, TerrainPath } from './world/terrain/heightmap.ts';
+export { TERRAIN_DEFAULTS } from './world/terrain/terrain.ts';
+export type { Terrain, TerrainSettings } from './world/terrain/terrain.ts';
+export type { Clearing, Habitat } from './world/vegetation/placement.ts';
+export { createSteppePlants } from './world/vegetation/plants.ts';
+export type { PlantSpecies } from './world/vegetation/plants.ts';
+export { VEGETATION_DEFAULTS } from './world/vegetation/vegetation.ts';
+export type { Vegetation, VegetationOptions, VegetationSettings } from './world/vegetation/vegetation.ts';
 export { ATMOSPHERE_LOW_SUN } from './render/atmosphere.ts';
 export type { Atmosphere, AtmosphereSettings } from './render/atmosphere.ts';
 export { POST_PROCESS_DEFAULTS } from './render/post-process.ts';
-export type { PostProcess, PostProcessSettings } from './render/post-process.ts';
+export type { PostProcess, PostProcessSettings, ToneMappingName } from './render/post-process.ts';
+export { keepScreenData } from './render/screen-data.ts';
+export { applySurfaces, createSurfaceMaterial } from './render/surface-material.ts';
+export type { SurfaceOptions } from './render/surface-material.ts';
+export type { SurfaceKind } from './render/surface-maps.ts';
 export { Puffs } from './render/puffs.ts';
 export type { Puff, PuffsOptions } from './render/puffs.ts';
 export { registerServiceWorker } from './pwa/register.ts';

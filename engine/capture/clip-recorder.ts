@@ -45,7 +45,7 @@ export class ClipRecorder {
     applyStyles(this.element, {
       position: 'absolute',
       left: '50%',
-      top: 'calc(76px + env(safe-area-inset-top))',
+      top: 'calc(104px + env(safe-area-inset-top))',
       transform: 'translateX(-50%)',
       padding: '4px 12px',
       borderRadius: '999px',

@@ -23,6 +23,12 @@ export const field = {
       if (value < min || value > max) throw new Error(`${value} est hors limites (${min} à ${max})`);
       return value;
     }),
+  integer: (min: number, max: number) =>
+    new Field<number>((value) => {
+      if (!Number.isInteger(value)) throw new Error('nombre entier attendu');
+      if ((value as number) < min || (value as number) > max) throw new Error(`${value} est hors limites (${min} à ${max})`);
+      return value as number;
+    }),
   boolean: () =>
     new Field<boolean>((value) => {
       if (typeof value !== 'boolean') throw new Error('true ou false attendu');

@@ -1,15 +1,20 @@
 import {
+  applySurfaces,
+  keepScreenData,
   Puffs,
   THREE,
   TSL,
   type GameAsset,
+  type GameContext,
   type Physics,
+  type SurfaceOptions,
+  type Terrain,
   type Vehicle,
   type VehicleControls,
   type VehicleTuning,
   type VehicleWheel,
 } from '@engine';
-import { groundAt, START } from './track.ts';
+import { START } from './track.ts';
 
 const WHEELS = [
   { name: 'Roue_AVG', isFront: true },
@@ -19,7 +24,19 @@ const WHEELS = [
 ] as const;
 const MASS = 1100; // kg
 const FLIP_DELAY = 1.5; // s sur le toit avant d'être remise sur ses roues
-const START_POSITION = new THREE.Vector3(START.x, groundAt(START.x, START.z) + 0.05, START.z);
+const DUST = '#a5714b';
+/** Matière de chaque pièce du modèle, repérée par le nom de son matériau. La piste salit le bas de caisse. */
+const PARTS: Readonly<Record<string, SurfaceOptions>> = {
+  Carrosserie: { surface: 'grain', size: 0.5, relief: 0.12, wear: 0.06, cavity: 0, clearcoat: 1, dust: { height: 0.62, amount: 0.9, color: DUST } },
+  Vitres: { surface: 'metal', size: 0.7, relief: 0.08, wear: 0.05, cavity: 0 },
+  Plastique: { surface: 'grain', size: 0.18, wear: 0.14, dust: { height: 0.5, amount: 0.6, color: DUST } },
+  'Accent orange': { surface: 'grain', size: 0.3, relief: 0.3, wear: 0.1, cavity: 0.1, dust: { height: 0.55, amount: 0.8, color: DUST } },
+  Acier: { surface: 'metal', size: 0.3, wear: 0.2, cavity: 0.2 },
+  Phares: { surface: 'metal', size: 0.4, relief: 0.1, wear: 0.05, cavity: 0 },
+  Feux: { surface: 'metal', size: 0.4, relief: 0.1, wear: 0.05, cavity: 0 },
+  Pneu: { surface: 'grain', size: 0.09, relief: 1.6, wear: 0.1, dust: { height: 9, amount: 0.35, color: DUST } },
+  Jante: { surface: 'metal', size: 0.4, wear: 0.15, cavity: 0.2, dust: { height: 9, amount: 0.22, color: DUST } },
+};
 const NO_TURN = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -42,6 +59,7 @@ function createContactShadow(width: number, length: number): THREE.Mesh {
   const edge = uv().sub(0.5).abs().mul(2);
   material.opacityNode = smoothstep(1, 0.35, edge.x).mul(smoothstep(1, 0.6, edge.y)).mul(float(0.6));
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width * 1.25, length * 1.12).rotateX(-Math.PI / 2), material);
+  keepScreenData(material);
   shadow.position.y = 0.045;
   shadow.renderOrder = -1;
   return shadow;
@@ -55,10 +73,12 @@ export interface Car {
   reset(): void;
 }
 
-export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset): Car {
+export function createCar({ scene, quality }: GameContext, physics: Physics, terrain: Terrain, asset: GameAsset): Car {
   const { object, dimensions } = asset;
   const wheels = findWheels(object);
-  object.position.copy(START_POSITION);
+  const startPosition = () => new THREE.Vector3(START.x, terrain.height(START.x, START.z) + 0.05, START.z);
+  object.position.copy(startPosition());
+  const materials = applySurfaces(object, PARTS, PARTS.Plastique!, quality.tier !== 'low');
   object.add(createContactShadow(dimensions.x, dimensions.z));
   scene.add(object);
 
@@ -78,12 +98,6 @@ export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset
   });
   const vehicle = physics.addVehicle({ body, wheels });
 
-  const materials = new Map<string, THREE.MeshStandardMaterial>();
-  object.traverse((part) => {
-    if (!(part instanceof THREE.Mesh)) return;
-    const material = part.material as THREE.MeshStandardMaterial;
-    materials.set(material.name, material);
-  });
   const headlights = materials.get('Phares');
   const tailLights = materials.get('Feux');
   if (headlights) headlights.emissiveIntensity = 1.6;
@@ -132,7 +146,7 @@ export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset
       if (flippedFor > FLIP_DELAY) {
         const { x, z } = body.position;
         const turn = new THREE.Quaternion().setFromAxisAngle(UP, vehicle.heading);
-        place(new THREE.Vector3(x, groundAt(x, z) + 0.6, z), turn);
+        place(new THREE.Vector3(x, terrain.height(x, z) + 0.6, z), turn);
       }
     },
     render(alpha) {
@@ -143,6 +157,6 @@ export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset
       vehicle.tune(tuning);
       dust.color = dustColor;
     },
-    reset: () => place(START_POSITION, NO_TURN),
+    reset: () => place(startPosition(), NO_TURN),
   };
 }

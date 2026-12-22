@@ -12,11 +12,13 @@ import {
   Scene,
   SphereGeometry,
   Vector3,
+  type Node,
   type WebGPURenderer,
 } from 'three/webgpu';
 import {
   cameraPosition,
   cubeTexture,
+  equirectUV,
   dot,
   float,
   fog,
@@ -28,13 +30,15 @@ import {
   normalWorldGeometry,
   positionWorld,
   smoothstep,
+  texture,
   uniform,
   vec3,
 } from 'three/tsl';
-import { SunLight } from 'three/addons/lights/SunLight.js';
-import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
+import type { SunLight } from 'three/addons/lights/SunLight.js';
 import { sky } from 'three/addons/objects/SkyMesh.js';
+import type { Hdri } from '../assets/load-hdri.ts';
 import type { QualitySettings } from '../gpu/quality.ts';
+import { createSun } from './sun-light.ts';
 
 export interface AtmosphereSettings {
   /** Hauteur du soleil au-dessus de l'horizon, en degrés. Moins de 15 : lumière rasante. */
@@ -51,6 +55,8 @@ export interface AtmosphereSettings {
   readonly dust: number;
   /** Distance, en mètres, où la brume masque environ 63 % du décor. */
   readonly visibility: number;
+  /** Épaisseur de la brume, en mètres : elle stagne au sol et laisse dépasser les sommets. */
+  readonly hazeHeight: number;
   /** Couleur moyenne du sol : il renvoie sa teinte dans les ombres. */
   readonly groundColor: string;
 }
@@ -64,17 +70,21 @@ export const ATMOSPHERE_LOW_SUN: AtmosphereSettings = {
   environmentIntensity: 1,
   dust: 1,
   visibility: 220,
+  hazeHeight: 40,
   groundColor: '#9a6a45',
 };
 
 const CUBE_SIZE = 512;
 const SUN_RADIUS = 0.018; // rad : deux fois le vrai soleil, plus lisible à l'écran
 const SUN_DISC = 40;
-
-let sunRegistered = false;
+/** Luminance moyenne donnée au ciel d'un panorama, quelle que soit l'exposition de la photo. */
+const SKY_LUMINANCE = 0.75;
+/** Luminance vers laquelle tend le halo du soleil. Au-delà, c'est le rôle de la lumière directe. */
+const HALO_LIMIT = 6;
 
 /**
- * Ciel physique, soleil à ombres en cascade, reflets et brume, tous issus d'une même source.
+ * Soleil à ombres en cascade, ciel, reflets et brume, tous issus d'une même source : un panorama HDR
+ * photographié, tourné pour que son soleil tombe à l'endroit réglé, ou à défaut un ciel calculé.
  * Le ciel n'est calculé qu'au changement de réglage, puis relu dans une texture : son coût par image
  * est négligeable, et la brume se fond exactement dans l'horizon.
  */
@@ -98,19 +108,22 @@ export class Atmosphere {
   readonly #sunColor = uniform(new Color());
   readonly #skyIntensity = uniform(1);
   readonly #visibility = uniform(200);
+  readonly #hazeHeight = uniform(40);
+  readonly #hdri: Hdri | null;
+  /** Rotation qui amène le soleil du panorama à la bonne direction. */
+  readonly #turn = uniform(0);
+  /** Hauteur voulue du soleil, en radians. */
+  readonly #sunHeight = uniform(0.2);
   #settings: AtmosphereSettings;
 
   /** @internal Utiliser `context.createAtmosphere`. */
-  constructor(renderer: WebGPURenderer, scene: Scene, quality: QualitySettings, settings: Partial<AtmosphereSettings>) {
+  constructor(renderer: WebGPURenderer, scene: Scene, quality: QualitySettings, settings: Partial<AtmosphereSettings>, hdri: Hdri | null) {
     this.#renderer = renderer;
     this.#scene = scene;
+    this.#hdri = hdri;
     this.#pmrem = new PMREMGenerator(renderer);
 
-    if (!sunRegistered) {
-      SunLight.registerNode(SunLightNode);
-      sunRegistered = true;
-    }
-    this.sun = new SunLight();
+    this.sun = createSun();
     if (quality.shadowMapSize > 0) {
       const { shadow } = this.sun;
       this.sun.castShadow = true;
@@ -135,8 +148,9 @@ export class Atmosphere {
     const nearHorizon = max(direction.y, 0).mul(-5).exp();
     const warmth = min(towardsSun.pow(6).mul(0.75).add(towardsSun.mul(0.25)).mul(nearHorizon.mul(0.6).add(0.4)), 1);
     const colored = soft.mul(mix(vec3(1), this.#sunColor.mul(1.25), warmth));
+    const drawn = mix(colored, this.#ground, smoothstep(0.0, -0.05, direction.y)) as unknown as Node<'vec3'>;
     const material = new MeshBasicNodeMaterial({ side: BackSide, fog: false, toneMapped: false });
-    material.colorNode = mix(colored, this.#ground, smoothstep(0.0, -0.05, direction.y));
+    material.colorNode = hdri ? this.#photograph(hdri, direction as unknown as Node<'vec3'>) : drawn;
     this.#skyScene.add(new Mesh(new SphereGeometry(5, 64, 32), material));
 
     const towards = normalWorldGeometry;
@@ -145,7 +159,12 @@ export class Atmosphere {
 
     const view = positionWorld.sub(cameraPosition);
     const distance = view.length().div(this.#visibility);
-    const haze = distance.mul(distance).negate().exp().oneMinus();
+    // La densité décroît avec l'altitude : moyenne exacte le long du regard, entre l'œil et le point visé.
+    const [eye, point] = [cameraPosition.y.div(this.#hazeHeight), positionWorld.y.div(this.#hazeHeight)];
+    const climb = point.sub(eye);
+    const steady = climb.abs().lessThan(0.01).select(float(0.01), climb);
+    const density = eye.negate().exp().sub(eye.add(steady).negate().exp()).div(steady).clamp(0, 1.5);
+    const haze = distance.mul(distance).mul(density).negate().exp().oneMinus();
     scene.fogNode = fog(this.#skyAt(normalize(view), 0.05, 4), haze);
 
     this.#settings = { ...ATMOSPHERE_LOW_SUN, ...settings };
@@ -176,12 +195,38 @@ export class Atmosphere {
     this.#environment?.dispose();
     this.#pmrem.dispose();
     this.sun.dispose();
+    this.#hdri?.texture.dispose();
   }
 
   /** Couleur du ciel dans une direction, jamais plus bas que `floor` : sous l'horizon, c'est la brume. */
   #skyAt(direction: typeof normalWorldGeometry, floor: number, blur: number) {
     const lifted = normalize(vec3(direction.x, max(direction.y, float(floor)), direction.z));
     return cubeTexture(this.#cube.texture, lifted).level(float(blur)).rgb.mul(this.#skyIntensity);
+  }
+
+  /** Panorama HDR dans une direction : soleil retiré (la lumière directe s'en charge), sol teinté comme celui du jeu. */
+  #photograph(hdri: Hdri, direction: Node<'vec3'>): Node<'vec3'> {
+    const height = direction.y.clamp(-1, 1).asin();
+    // Hauteurs étirées de l'horizon au soleil, puis du soleil au zénith : son halo suit `sunElevation`.
+    const seen = float(hdri.sunElevation);
+    const below = height.div(this.#sunHeight).mul(seen);
+    const above = height.sub(this.#sunHeight).div(float(Math.PI / 2).sub(this.#sunHeight)).mul(float(Math.PI / 2).sub(seen)).add(seen);
+    const lifted = height.lessThan(0).select(height, height.lessThan(this.#sunHeight).select(below, above));
+    const flat = normalize(vec3(direction.x, 0, direction.z).add(vec3(1e-5, 0, 0)));
+    const [cos, sin] = [this.#turn.cos(), this.#turn.sin()];
+    const turned = vec3(flat.x.mul(cos).add(flat.z.mul(sin)), 0, flat.z.mul(cos).sub(flat.x.mul(sin)));
+    const towards = turned.mul(lifted.cos()).add(vec3(0, lifted.sin(), 0));
+    const photo = texture(hdri.texture, equirectUV(towards)).level(float(0)).rgb;
+    const light = luminance(photo);
+
+    const exposed = photo.mul(SKY_LUMINANCE / Math.max(hdri.skyLuminance, 1e-3));
+    const bright = luminance(exposed);
+    const softened = exposed.div(bright.div(HALO_LIMIT).add(1));
+    const ground = this.#ground.mul(light.div(Math.max(hdri.groundLuminance, 1e-3)).clamp(0.3, 2));
+    const sunwards = max(dot(direction, this.#sunDirection), 0);
+    const warmth = sunwards.pow(8).mul(0.7).add(sunwards.mul(0.2)).mul(max(direction.y, 0).mul(-4).exp().mul(0.7).add(0.3)).min(1);
+    const warmed = softened.mul(mix(vec3(1), this.#sunColor.mul(1.2), warmth));
+    return mix(warmed, ground, smoothstep(0.0, -0.03, direction.y)) as unknown as Node<'vec3'>;
   }
 
   #apply(redraw: boolean): void {
@@ -199,6 +244,9 @@ export class Atmosphere {
     this.#sunColor.value.set(settings.sunColor);
     this.#skyIntensity.value = settings.skyIntensity;
     this.#visibility.value = settings.visibility;
+    this.#hazeHeight.value = settings.hazeHeight;
+    this.#sunHeight.value = Math.max(0.01, elevation);
+    if (this.#hdri) this.#turn.value = azimuth - this.#hdri.sunAzimuth;
     this.#scene.environmentIntensity = settings.environmentIntensity;
     if (!redraw) return;
 

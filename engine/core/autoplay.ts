@@ -34,7 +34,18 @@ export interface AutoplaySummary {
   readonly frozenSteps: number;
   readonly droppedMs: number;
   readonly consoleErrors: number;
+  /** Plantes affichées et appels de dessin de la dernière image. */
+  readonly instances: number;
+  readonly drawCalls: number;
   readonly state: Readonly<Record<string, number>>;
+}
+
+interface StepStats {
+  readonly steps: number;
+  readonly frozenSteps: number;
+  readonly droppedMs: number;
+  readonly instances: number;
+  readonly drawCalls: number;
 }
 
 declare global {
@@ -102,7 +113,7 @@ export class Autoplay<Action extends string> {
   readonly #durations: number[] = [];
   #step = 0;
   #lastMs: number | null = null;
-  #start: { steps: number; frozenSteps: number; droppedMs: number } | null = null;
+  #start: StepStats | null = null;
   #done = false;
 
   /** @internal Utiliser `context.createAutoplay`. */
@@ -117,7 +128,7 @@ export class Autoplay<Action extends string> {
     applyStyles(this.element, {
       position: 'absolute',
       left: '50%',
-      top: 'calc(112px + env(safe-area-inset-top))',
+      top: 'calc(136px + env(safe-area-inset-top))',
       transform: 'translateX(-50%)',
       padding: '4px 12px',
       borderRadius: '8px',
@@ -140,7 +151,7 @@ export class Autoplay<Action extends string> {
   };
 
   /** @internal Après chaque pas simulé. L'état est donc lu exactement au dernier pas de la séquence. */
-  afterStep(stats: { steps: number; frozenSteps: number; droppedMs: number }): void {
+  afterStep(stats: StepStats): void {
     this.#start ??= { ...stats, steps: stats.steps - 1 };
     if (this.#done || this.#step < this.#total) return;
     this.#done = true;
@@ -153,6 +164,8 @@ export class Autoplay<Action extends string> {
       frozenSteps: stats.frozenSteps - this.#start.frozenSteps,
       droppedMs: Math.round(stats.droppedMs - this.#start.droppedMs),
       consoleErrors: this.#errors(),
+      instances: stats.instances,
+      drawCalls: stats.drawCalls,
       state: this.#options.state?.() ?? {},
     };
     window.__AUTOPLAY__ = summary;

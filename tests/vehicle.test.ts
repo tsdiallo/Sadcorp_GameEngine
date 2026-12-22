@@ -1,6 +1,6 @@
 import { Group, Quaternion } from 'three';
 import { afterEach, expect, test } from 'vitest';
-import { createTerrainGeometry, splitTerrain, type TerrainShape } from '../engine/assets/terrain-geometry.ts';
+import { createTerrainGeometry, splitTerrain, type TerrainShape } from '../engine/world/terrain/geometry.ts';
 import { RapierPhysics } from '../engine/physics/physics.ts';
 import type { VehicleControls } from '../engine/physics/vehicle.ts';
 

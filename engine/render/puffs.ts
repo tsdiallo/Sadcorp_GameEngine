@@ -1,5 +1,6 @@
 import { Color, DynamicDrawUsage, InstancedBufferAttribute, Sprite, SpriteNodeMaterial } from 'three/webgpu';
 import { instancedDynamicBufferAttribute, smoothstep, uniform, uv, vec2 } from 'three/tsl';
+import { keepScreenData } from './screen-data.ts';
 import type { Point3 } from '../assets/collider.ts';
 
 export interface PuffsOptions {
@@ -49,6 +50,7 @@ export class Puffs {
     // Bord et base fondus : aucune arête visible là où le disque coupe le sol.
     const base = smoothstep(0.12, 0.5, uv().y);
     material.opacityNode = alpha.mul(base).mul(smoothstep(0.5, 0.05, uv().sub(0.5).length()));
+    keepScreenData(material);
     this.object = new Sprite(material);
     this.object.count = capacity;
     this.object.frustumCulled = false;
