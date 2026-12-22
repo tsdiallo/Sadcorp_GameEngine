@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#12161f" />
+    <meta name="description" content="Scène de démonstration du moteur 3D Sadcorp." />
+    <title>Sandbox Demo</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #12161f;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+      }
+      #app canvas {
+        display: block;
+      }
+      .boot {
+        display: grid;
+        place-content: center;
+        height: 100%;
+        margin: 0;
+        padding: 24px;
+        color: #e8ecf4;
+        font: 16px/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Remplacé par le moteur. Reste lisible si le script ne peut pas s'exécuter. -->
+    <main id="app">
+      <p class="boot">
+        Chargement…<br />
+        Si ce message reste affiché, essaie avec une version récente de Chrome, Edge ou Safari.
+      </p>
+    </main>
+    <noscript>JavaScript est nécessaire pour lancer ce jeu.</noscript>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

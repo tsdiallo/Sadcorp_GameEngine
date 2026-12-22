@@ -1,0 +1,33 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+import { pwaServiceWorker } from './tools/pwa-plugin.ts';
+
+const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+// Chaque jeu est une application autonome : GAME=<dossier dans games/>.
+const game = process.env.GAME ?? 'sandbox-demo';
+if (!existsSync(fromRoot(`./games/${game}/index.html`))) {
+  throw new Error(`Jeu introuvable : games/${game}/index.html`);
+}
+
+export default defineConfig({
+  root: fromRoot(`./games/${game}`),
+  // Chemins relatifs : le build fonctionne aussi bien à la racine que dans un sous-dossier.
+  base: './',
+  cacheDir: fromRoot('./node_modules/.vite'),
+  resolve: {
+    // Correspondance exacte : `@engine/quoi-que-ce-soit` ne se résout pas.
+    alias: [{ find: /^@engine$/, replacement: fromRoot('./engine/index.ts') }],
+  },
+  server: { fs: { allow: [fromRoot('.')] } },
+  build: {
+    outDir: fromRoot(`./dist/${game}`),
+    emptyOutDir: true,
+    target: 'es2022',
+    // Three.js WebGPU pèse à lui seul près de 1 Mo minifié.
+    chunkSizeWarningLimit: 1200,
+  },
+  plugins: [pwaServiceWorker()],
+  test: { root: fromRoot('.'), include: ['tests/**/*.test.ts'] },
+});
