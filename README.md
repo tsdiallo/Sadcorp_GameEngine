@@ -11,6 +11,7 @@
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tsdiallo/Sadcorp_GameEngine?color=ffb454"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-3fb950"></a>
+  <a href="#open-tasks"><img alt="Open tasks: 12" src="https://img.shields.io/badge/open%20tasks-12-8957e5"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/tsdiallo/Sadcorp_GameEngine?style=flat&color=ffb454"></a>
@@ -32,7 +33,7 @@
   <a href="#your-first-game">Your first game</a> ·
   <a href="#level-editor">Level editor</a> ·
   <a href="docs/guide.md">Guide</a> ·
-  <a href="#roadmap">Roadmap</a> ·
+  <a href="#open-tasks">Open tasks</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -55,7 +56,8 @@ The hills, the road, the plants, the light and the crates above all come from on
 | **Levels** | Versioned `level.json`, 4 terrain and 4 lighting presets, trigger zones, live reload |
 | **Input** | Keyboard on any layout, gamepad, on-screen joystick and buttons |
 | **Assets** | Drop in a `.glb`: size, orientation, levels of detail and collider are handled and checked |
-| **Tools** | Level editor, asset inspector, contact sheets, autopilot, in-game clip recorder |
+| **Baked light** | Optional Blender/Cycles lightmaps, with memory limits for a 16 GB PC. Without them, the lighting stays fully dynamic |
+| **Tools** | Level editor, asset inspector, contact sheets, autopilot, in-game clip recorder, visual comparison with Cycles |
 | **Quality tiers** | `low`, `medium` and `high`, picked from the GPU, plus adaptive resolution |
 
 ## Quick start
@@ -137,6 +139,14 @@ Place your models with the mouse, pick a terrain and a light, then press **Teste
 
 <p align="center"><em>One track, four presets. Only two words change in the file.</em></p>
 
+## Baked light, measured
+
+<p align="center"><img src="docs/images/lightmap.jpg" alt="The same shelter three times: flat with real-time light only, then with a lightmap, then rendered by Cycles. The last two are nearly identical" width="800"></p>
+
+<p align="center"><em>In the asset inspector, without screen effects. Distance to the Cycles reference: 22.9 dB without the lightmap, 35 dB with it (higher is better).</em></p>
+
+`npm run bake -- model.glb` computes the soft light of a fixed model with Blender, and `npm run visual-diff` measures how close WebGPU gets to Cycles. Players never need Blender. [How to use it](tools/README.md) (in French).
+
 ## How it fits together
 
 ```mermaid
@@ -159,7 +169,7 @@ flowchart LR
 | `engine/` | The engine. It never contains code from a game |
 | `games/` | One standalone app per game |
 | `editor/`, `studio/` | Development tools, never shipped to players |
-| `scripts/`, `tools/` | Command-line checks and Vite plugins |
+| `scripts/`, `tools/` | Command-line checks, Vite plugins, [light baking](tools/README.md) |
 | `docs/` | [The full guide](docs/guide.md), in French |
 
 Games only import `@engine`, and the engine never imports a game. `npm run check:boundaries` enforces it.
@@ -176,17 +186,29 @@ Games only import `@engine`, and the engine never imports a game. `npm run check
 | `npm run check-asset -- model.glb` | JSON report on a model |
 | `npm run contact-sheet -- model.glb` | Six views of a model in one PNG |
 | `npm run autoplay -- --gpu` | Measure the frame rate on your GPU |
+| `npm run bake -- model.glb` | Bake the light of a fixed model with Blender |
+| `npm run visual-diff` | Compare the WebGPU image with a Cycles reference |
 
-## Roadmap
+## Open tasks
 
-The project is young: there is no released version yet, and the API can still change. These are ideas, not promises. Pick one, or [suggest your own](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose).
+**12 tasks are up for grabs:** 5 starter, 4 medium and 3 large. Pick one and [tell us](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), so that nobody does it twice.
 
-- [ ] Playable demo online
-- [ ] Guide and editor in English
-- [ ] Draw and edit the road inside the level editor
-- [ ] More plant species and biomes
-- [ ] A second demo game, on foot
-- [ ] Frame rates measured on real phones and graphics cards
+| Task | Where to start | Size |
+| --- | --- | --- |
+| Tell us how the demo runs on your graphics card | `npm run autoplay -- --gpu` | Starter |
+| Try the demo on a real phone or with a real gamepad | [Open an issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) | Starter |
+| Bake a lightmap on Windows with an NVIDIA, AMD or Intel card, and report time and memory | [`tools/README.md`](tools/README.md) | Starter |
+| Add a terrain or lighting preset | [`engine/level/presets.ts`](engine/level/presets.ts) | Starter |
+| Translate the guide into English | [`docs/guide.md`](docs/guide.md) | Starter |
+| Translate the level editor into English | [`editor/`](editor) | Medium |
+| Add a plant species | [`engine/world/vegetation/plants.ts`](engine/world/vegetation/plants.ts) | Medium |
+| Choose a lightmap from the level editor | [`editor/panel.ts`](editor/panel.ts) | Medium |
+| Put a playable demo online | [`.github/workflows/`](.github/workflows) | Medium |
+| Draw and edit the road inside the level editor | [`editor/`](editor) | Large |
+| Bake light probes, so that moving objects get precomputed light too | [`engine/lighting/`](engine/lighting) | Large |
+| Build a second demo game, on foot | [`games/`](games) | Large |
+
+A finished task leaves this list in the pull request that completes it. The project is young: there is no released version yet, and the API can still change. Another idea? [Suggest it](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose).
 
 ## Contributing
 

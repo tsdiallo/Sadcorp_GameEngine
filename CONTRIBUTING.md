@@ -2,17 +2,9 @@
 
 Thank you for being here! *Tu peux écrire tes issues, tes pull requests et ton code en français comme en anglais.*
 
-Not sure where to start? Look for [`good first issue`](https://github.com/tsdiallo/Sadcorp_GameEngine/labels/good%20first%20issue), or take one of the ideas below. For a large change, [open an issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) first, so that nobody works for nothing.
+Not sure where to start? The README lists the [open tasks](README.md#open-tasks), with where to begin and how big each one is. For a large change, [open an issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) first, so that nobody works for nothing.
 
-## Good first contributions
-
-| Idea | Where | What you need |
-| --- | --- | --- |
-| Tell us how the demo runs on your machine | `npm run autoplay -- --gpu`, then an issue with `artifacts/autoplay/metrics.json` | A graphics card |
-| Add a terrain or lighting preset | `engine/level/presets.ts` and the matching list in `engine/level/level.schema.json` | An eye for landscapes |
-| Translate the guide into English | `docs/guide.md` | French and English |
-| Translate the editor into English | `editor/` | French, English, a little TypeScript |
-| Make a small game | `games/` | Curiosity |
+When your pull request completes a task from that list, remove its line from `README.md` and `README.fr.md`, and update the counts. `npm test` tells you if they don't match.
 
 ## Set up
 
