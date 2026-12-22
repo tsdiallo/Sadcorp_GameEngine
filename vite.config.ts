@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { gameConfigReload } from './tools/config-plugin.ts';
 import { pwaServiceWorker } from './tools/pwa-plugin.ts';
 import { studioPage } from './tools/studio-plugin.ts';
 
@@ -23,16 +24,16 @@ export default defineConfig({
   },
   optimizeDeps: {
     // Déclarés d'avance : une découverte tardive rechargerait la page en pleine capture.
-    include: ['three/webgpu', 'three', 'three/addons/loaders/GLTFLoader.js'],
+    include: ['three/webgpu', 'three', 'three/addons/loaders/GLTFLoader.js', '@dimforge/rapier3d-compat'],
   },
   server: { fs: { allow: [fromRoot('.')] } },
   build: {
     outDir: fromRoot(`./dist/${game}`),
     emptyOutDir: true,
     target: 'es2022',
-    // Three.js WebGPU pèse à lui seul près de 1 Mo minifié.
-    chunkSizeWarningLimit: 1200,
+    // Three.js WebGPU pèse près de 1 Mo minifié, et Rapier 4,3 Mo (WASM intégré, chargé à part).
+    chunkSizeWarningLimit: 4500,
   },
-  plugins: [pwaServiceWorker(), studioPage(fromRoot('./studio'))],
+  plugins: [gameConfigReload(), pwaServiceWorker(), studioPage(fromRoot('./studio'))],
   test: { root: fromRoot('.'), include: ['tests/**/*.test.ts'] },
 });

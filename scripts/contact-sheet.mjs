@@ -24,15 +24,23 @@ export const LIGHTINGS = {
 };
 const TILE = { width: 640, height: 480 };
 
-/** Serveur de développement : seul à servir la Chambre Noire. */
-export async function startStudioServer() {
+/**
+ * Serveur de développement : seul à servir la Chambre Noire et le rechargement de `config.json`.
+ * `gameRoot` sert une autre copie du jeu ; elle est alors surveillée.
+ */
+export async function startStudioServer(gameRoot) {
+  // `preview()`, s'il a tourné dans ce processus, a laissé NODE_ENV sur « production ».
+  process.env.NODE_ENV = 'development';
   const server = await createServer({
     configFile: join(ROOT, 'vite.config.ts'),
     logLevel: 'warn',
-    server: { hmr: false, watch: null },
+    ...(gameRoot
+      ? { root: gameRoot, server: { fs: { allow: [ROOT, gameRoot] } } }
+      : { server: { hmr: false, watch: null } }),
   });
   await server.listen();
-  return { url: `${server.resolvedUrls.local[0]}studio.html?quality=high`, close: () => server.close() };
+  const gameUrl = server.resolvedUrls.local[0];
+  return { gameUrl, url: `${gameUrl}studio.html?quality=high`, close: () => server.close() };
 }
 
 /** Ouvre la Chambre Noire et y charge un fichier du disque. */
