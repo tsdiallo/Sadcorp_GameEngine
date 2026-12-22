@@ -1,9 +1,9 @@
-import { loadAsset, THREE, type CameraMode, type Game, type GameContext, type PhysicsBody } from '@engine';
+import { createSteppePlants, loadAsset, THREE, type CameraMode, type Game, type GameContext, type PhysicsBody } from '@engine';
 import { createCar } from './car.ts';
 import { config } from './config.ts';
 import { createDecor } from './decor.ts';
 import { createHud, type DemoAction } from './hud.ts';
-import { groundAt, START } from './track.ts';
+import { START, TRACK_PATH } from './track.ts';
 
 const CRATE = 1.02; // m entre deux caisses empilées
 /** Caisses au bord de la piste, sur la trajectoire du pilote automatique. x, étage, z, rotation. */
@@ -47,15 +47,18 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
   const atmosphere = context.createAtmosphere(config.current.atmosphere);
   const image = context.createPostProcess(config.current.image);
 
-  const decor = createDecor(context, physics);
-  const car = createCar(scene, physics, carAsset);
+  const terrain = context.createTerrain({ settings: config.current.terrain, path: TRACK_PATH });
+  const decor = createDecor(context, physics, terrain);
+  const vegetation = context.createVegetation(terrain, { species: createSteppePlants(), clearings: decor.clearings });
+  const car = createCar(scene, physics, terrain, carAsset);
   const { vehicle } = car;
 
-  const crateHomes = CRATES.map(([x, level, z, turn]) => ({
-    position: new THREE.Vector3(x, groundAt(x, z) + 0.03 + level * CRATE, z),
-    rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn),
-  }));
-  const crates: PhysicsBody[] = crateHomes.map(({ position, rotation }, index) => {
+  const findCrateHomes = () =>
+    CRATES.map(([x, level, z, turn]) => ({
+      position: new THREE.Vector3(x, terrain.height(x, z) + 0.03 + level * CRATE, z),
+      rotation: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn),
+    }));
+  const crates: PhysicsBody[] = findCrateHomes().map(({ position, rotation }, index) => {
     const object = index === 0 ? crateAsset.object : crateAsset.object.clone(true);
     object.position.copy(position);
     object.quaternion.copy(rotation);
@@ -88,8 +91,22 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
   rig.tune('tps', { height: 1.05 });
   rig.tune('topdown', { lookAhead: 0.35 });
 
+  const reset = () => {
+    car.reset();
+    decor.reset();
+    findCrateHomes().forEach(({ position, rotation }, i) => crates[i]!.teleport(position, rotation));
+    rig.snap();
+  };
+
   let configuredMode = config.current.camera.mode;
-  config.watch(({ physics: { gravity }, car: tuning, camera, atmosphere: sky, image: look, dust, audio }) => {
+  config.watch(({ physics: { gravity }, car: tuning, camera, atmosphere: sky, image: look, dust, audio, ...world }) => {
+    // Le relief a changé : tout ce qui était posé dessus repart de sa place.
+    if (terrain.tune(world.terrain)) {
+      decor.settle();
+      reset();
+    }
+    const { seed, grassColor: groundColor } = world.terrain;
+    vegetation.tune({ ...world.vegetation, seed, groundColor });
     physics.gravity = gravity;
     car.tune(tuning, dust.color);
     for (const mode of MODES) rig.tune(mode, camera[mode]);
@@ -100,13 +117,6 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
     feel.audio.volume = audio.volume;
   });
 
-  const reset = () => {
-    car.reset();
-    decor.reset();
-    crates.forEach((crate, i) => crate.teleport(crateHomes[i]!.position, crateHomes[i]!.rotation));
-    rig.snap();
-  };
-
   // Cinq secondes : accélération, choc dans les caisses, virage, dérapage au frein à main.
   context.createAutoplay<DemoAction>({
     seconds: 5,
@@ -114,12 +124,9 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
     cues: [
       { at: 0, press: ['chase'], move: { x: 0, y: 1 } },
       { at: 2.25, move: { x: -0.25, y: 1 } },
-      { at: 2.75, move: { x: 0.2, y: 1 } },
-      { at: 3, move: { x: 0.05, y: 1 } },
-      { at: 3.25, move: { x: 0.4, y: 1 } },
-      { at: 3.5, move: { x: 0.45, y: 1 } },
-      { at: 3.75, move: { x: -0.2, y: 1 } },
-      { at: 4, move: { x: 0, y: 1 } },
+      { at: 2.75, move: { x: 0.5, y: 1 } },
+      { at: 3.1, move: { x: 0.05, y: 1 } },
+      { at: 3.75, move: { x: 0.15, y: 1 } },
       { at: 4.3, move: { x: 0.7, y: 0.8 }, hold: ['handbrake'] },
       { at: 4.75, move: { x: 1, y: 1 } },
     ],
@@ -139,7 +146,7 @@ export async function createDemoScene(context: GameContext): Promise<Game> {
 
   if (new URLSearchParams(location.search).has('debug')) {
     // Lu par `npm run verify` et pratique dans la console.
-    Object.assign(window, { __SANDBOX__: { vehicle, crates, posts: decor.posts, rig, physics, input, recorder, config, audio: feel.audio } });
+    Object.assign(window, { __SANDBOX__: { vehicle, crates, posts: decor.posts, rig, physics, terrain, vegetation, input, recorder, config, audio: feel.audio } });
   }
 
   return {

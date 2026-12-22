@@ -33,7 +33,7 @@ Les commandes de jeu ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GA
 ```
 engine/            moteur réutilisable, sans code propre à un jeu
   index.ts         API publique, seul module importable par un jeu
-  assets/          chargement et normalisation des .glb, maillage de relief
+  assets/          chargement et normalisation des .glb
   capture/         enregistrement de clips vidéo
   config/          réglages config.json, validés et rechargés à chaud
   core/            démarrage, boucle à pas fixe, pilote automatique
@@ -42,7 +42,8 @@ engine/            moteur réutilisable, sans code propre à un jeu
   input/           clavier, manette, tactile et viewport mobile
   physics/         Rapier (WASM), avancé par la boucle fixe, véhicules
   render/          ciel, soleil, reflets, brume, post-traitement, poussière
-  ui/              compteur FPS et écrans d'information
+  ui/              compteur FPS, compteurs de rendu et écrans d'information
+  world/           terrain généré par une graine et végétation instanciée
   pwa/             enregistrement du service worker
 games/<jeu>/       une application autonome par jeu
 studio/            Chambre Noire, outil de développement jamais livré aux joueurs
@@ -56,7 +57,7 @@ et ses propres fichiers. `npm run check:boundaries` le vérifie.
 
 ## Scène vitrine
 
-`games/sandbox-demo/` : une voiture de rallye sur une piste de désert, au soleil rasant.
+`games/sandbox-demo/` : une voiture de rallye sur une piste de steppe, au soleil rasant.
 
 | Commande | Clavier | Manette | Tactile |
 | --- | --- | --- | --- |
@@ -74,7 +75,7 @@ leur rayon sont lus dans le modèle.
 
 `/?auto=1` joue 5 secondes de commandes fixes et ignore le joueur, sauf pour le clip et le son. À la fin, le
 résumé s'affiche et se lit dans `window.__AUTOPLAY__` : FPS médian, FPS des 5 % d'images les plus lentes,
-erreurs console, pas simulés et état final de la voiture. Cet état est identique à chaque passage sur une même machine.
+erreurs console, plantes affichées, appels de dessin, pas simulés et état final de la voiture. Cet état est identique à chaque passage sur une même machine.
 
 `npm run autoplay` émule le GPU : ses FPS n'ont pas de valeur. `npm run autoplay -- --gpu` ouvre une fenêtre et
 mesure le vrai GPU.
@@ -172,7 +173,40 @@ actif partout ; le reste dépend du palier :
 
 `Puffs` dessine poussière et fumée. `TSL` donne accès aux shaders de Three.js pour les matériaux du jeu.
 
+### Terrain et végétation
+
+```ts
+const physics = await context.createPhysics(); // avant le terrain, pour qu'il ait un collider
+const terrain = context.createTerrain({ settings: { seed: 7, amplitude: 9, maxSlope: 34 } });
+const plants = context.createVegetation(terrain, { species: createSteppePlants() });
+
+terrain.height(x, z);        // hauteur exacte du sol, pour poser un objet
+plants.tune({ density: 0.5 }); // ne touche que les plantes
+if (terrain.tune({ seed: 8 })) { /* nouveau relief et nouveau collider : replacer les objets ici */ }
+```
+
+- **Terrain.** Mêmes réglages, même relief. Le maillage, le collider et `height` lisent la même grille.
+  L'herbe, la terre et la roche se répartissent selon la pente (`rockSlope`) et un bruit. Tous les réglages
+  et leurs valeurs par défaut : `TERRAIN_DEFAULTS`.
+- **Chemin.** L'option `path: { offset, halfWidth }` garde une piste roulante quelle que soit la graine :
+  collines écartées, terre battue, ornières, aucune plante. `offset(x, z)` donne la distance à son axe.
+- **Végétation.** Une espèce réunit au moins 2 modèles (niveaux de détail), un habitat (pente, altitude,
+  distance au chemin, bosquets) et une part du budget. `clearings` garde des zones nues. Les plantes n'ont pas de collision.
+- **Coût.** Un appel de dessin par espèce et par niveau de détail, plus les ombres des arbres et des buissons
+  proches : 12 au plus dans la démo.
+- **Compteurs.** `?debug` et `?auto=1` affichent les instances et les appels de dessin de l'image.
+
+| Palier | Plafond de plantes affichées | Portée des plantes |
+| --- | --- | --- |
+| `low` | 2 000 | 60 % |
+| `medium` | 6 000 | 80 % |
+| `high` | 14 000 | 100 % (herbe 90 m, buissons 110 m, arbres 185 m) |
+
+`density` va de 0 à 1. Le nombre affiché dépend de la vue : il reste en général sous le plafond.
+
 ### Véhicule et relief
+
+Pour un relief sur mesure, sans `createTerrain` :
 
 ```ts
 const terrain = { size: 200, segments: 100, height: (x, z) => Math.sin(x / 10) };
@@ -212,6 +246,8 @@ config.watch(({ physics: { gravity } }) => { physics.gravity = gravity; });
 
 Avec `npm run dev`, chaque enregistrement s'applique sans recharger la page. Une valeur invalide est
 signalée à l'écran et les dernières valeurs valides restent actives. Le build fige les réglages.
+
+Dans la démo, `terrain.seed` refait le relief et remet la voiture au départ ; `vegetation.density` ne change que les plantes.
 
 ## Assets `.glb`
 

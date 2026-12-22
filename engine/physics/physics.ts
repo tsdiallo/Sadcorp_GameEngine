@@ -1,7 +1,7 @@
 import type * as Rapier from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import type { Collider, Point3 } from '../assets/collider.ts';
-import type { TerrainShape } from '../assets/terrain-geometry.ts';
+import type { TerrainShape } from '../world/terrain/geometry.ts';
 import { SIMULATION_HZ } from '../core/fixed-loop.ts';
 import { Vehicle, type VehicleOptions } from './vehicle.ts';
 

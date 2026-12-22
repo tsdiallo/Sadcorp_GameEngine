@@ -4,12 +4,13 @@ import {
   TSL,
   type GameAsset,
   type Physics,
+  type Terrain,
   type Vehicle,
   type VehicleControls,
   type VehicleTuning,
   type VehicleWheel,
 } from '@engine';
-import { groundAt, START } from './track.ts';
+import { START } from './track.ts';
 
 const WHEELS = [
   { name: 'Roue_AVG', isFront: true },
@@ -19,7 +20,6 @@ const WHEELS = [
 ] as const;
 const MASS = 1100; // kg
 const FLIP_DELAY = 1.5; // s sur le toit avant d'être remise sur ses roues
-const START_POSITION = new THREE.Vector3(START.x, groundAt(START.x, START.z) + 0.05, START.z);
 const NO_TURN = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -55,10 +55,11 @@ export interface Car {
   reset(): void;
 }
 
-export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset): Car {
+export function createCar(scene: THREE.Scene, physics: Physics, terrain: Terrain, asset: GameAsset): Car {
   const { object, dimensions } = asset;
   const wheels = findWheels(object);
-  object.position.copy(START_POSITION);
+  const startPosition = () => new THREE.Vector3(START.x, terrain.height(START.x, START.z) + 0.05, START.z);
+  object.position.copy(startPosition());
   object.add(createContactShadow(dimensions.x, dimensions.z));
   scene.add(object);
 
@@ -132,7 +133,7 @@ export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset
       if (flippedFor > FLIP_DELAY) {
         const { x, z } = body.position;
         const turn = new THREE.Quaternion().setFromAxisAngle(UP, vehicle.heading);
-        place(new THREE.Vector3(x, groundAt(x, z) + 0.6, z), turn);
+        place(new THREE.Vector3(x, terrain.height(x, z) + 0.6, z), turn);
       }
     },
     render(alpha) {
@@ -143,6 +144,6 @@ export function createCar(scene: THREE.Scene, physics: Physics, asset: GameAsset
       vehicle.tune(tuning);
       dust.color = dustColor;
     },
-    reset: () => place(START_POSITION, NO_TURN),
+    reset: () => place(startPosition(), NO_TURN),
   };
 }

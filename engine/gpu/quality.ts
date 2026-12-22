@@ -13,6 +13,10 @@ export interface QualitySettings {
   readonly softShadows: boolean;
   /** Halo des zones lumineuses et vignettage (passe de post-traitement). */
   readonly bloom: boolean;
+  /** Plafond du nombre de plantes affichées à la fois. */
+  readonly vegetationInstances: number;
+  /** Portée des plantes et de leurs niveaux de détail, par rapport au palier `high`. */
+  readonly vegetationDistance: number;
 }
 
 /** Ce que le navigateur accepte de dire du GPU et de l'appareil. */
@@ -28,9 +32,39 @@ export interface GpuProfile {
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
-  low: { tier: 'low', maxPixelRatio: 1, antialias: false, shadowMapSize: 1024, shadowDistance: 45, softShadows: false, bloom: false },
-  medium: { tier: 'medium', maxPixelRatio: 1.5, antialias: true, shadowMapSize: 2048, shadowDistance: 80, softShadows: true, bloom: true },
-  high: { tier: 'high', maxPixelRatio: 2, antialias: true, shadowMapSize: 4096, shadowDistance: 140, softShadows: true, bloom: true },
+  low: {
+    tier: 'low',
+    maxPixelRatio: 1,
+    antialias: false,
+    shadowMapSize: 1024,
+    shadowDistance: 45,
+    softShadows: false,
+    bloom: false,
+    vegetationInstances: 2000,
+    vegetationDistance: 0.6,
+  },
+  medium: {
+    tier: 'medium',
+    maxPixelRatio: 1.5,
+    antialias: true,
+    shadowMapSize: 2048,
+    shadowDistance: 80,
+    softShadows: true,
+    bloom: true,
+    vegetationInstances: 6000,
+    vegetationDistance: 0.8,
+  },
+  high: {
+    tier: 'high',
+    maxPixelRatio: 2,
+    antialias: true,
+    shadowMapSize: 4096,
+    shadowDistance: 140,
+    softShadows: true,
+    bloom: true,
+    vegetationInstances: 14000,
+    vegetationDistance: 1,
+  },
 };
 
 export function isQualityTier(value: unknown): value is QualityTier {

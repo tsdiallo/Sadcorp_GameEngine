@@ -26,7 +26,8 @@ export function createTerrainGeometry({ size, segments, height }: TerrainShape):
     for (let column = 0; column < segments; column += 1) {
       const near = row * side + column;
       const far = near + side;
-      indices.set([near, far, far + 1, near, far + 1, near + 1], (row * segments + column) * 6);
+      // Même diagonale que le heightfield de Rapier : l'autre décalerait le sol visible du sol percuté.
+      indices.set([near, far, near + 1, near + 1, far, far + 1], (row * segments + column) * 6);
     }
   }
   const geometry = new BufferGeometry();

@@ -168,7 +168,7 @@ const readCar = (page) =>
 async function assertTidyHud(page) {
   const boxes = await page.evaluate(() => {
     const selector =
-      '#app output, .status, .help, .hud button, [data-engine-autoplay], [data-engine-clip], [data-engine-stick], [data-engine-action]';
+      '#app output, .status, .help, .hud button, [data-engine-debug], [data-engine-autoplay], [data-engine-clip], [data-engine-stick], [data-engine-action]';
     return [...document.querySelectorAll(selector)]
       .filter((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
       .map((element) => {
@@ -284,10 +284,14 @@ try {
       assert(summary.steps - summary.frozenSteps === 300, `${summary.steps - summary.frozenSteps} pas au lieu de 300`);
       const { colors } = await comparePixels(page, shot, shot);
       assert(colors > 200, `Image presque unie (${colors} couleurs)`);
+      const counters = await page.locator('[data-engine-debug]').innerText();
+      assert(/^[\d\s]+ instances · [\d\s]+ draw calls$/.test(counters), `Compteurs inattendus : « ${counters} »`);
+      assert(summary.instances > 500 && summary.drawCalls > 0, `Végétation absente : ${JSON.stringify(summary)}`);
       const tidy = name === 'petite-image' ? 0 : await assertTidyHud(page);
       return [
         `300 pas joués, FPS médian ${summary.medianFps} sans GPU, palier « ${summary.tier} »`,
         `voiture arrivée en x ${summary.state.x.toFixed(2)}, z ${summary.state.z.toFixed(2)} à ${(summary.state.speed * 3.6).toFixed(0)} km/h`,
+        `compteurs affichés : « ${counters.replace(/\s/g, ' ')} »`,
         ...(tidy ? [`${tidy} éléments d'interface sans recouvrement`] : []),
       ];
     });
@@ -323,6 +327,70 @@ try {
       return [`scène rendue avec ombres et antialiasing (${colors} couleurs)`, 'densité plafonnée à 2'];
     },
   );
+
+  /** Compte plantes et appels de dessin en plusieurs points du circuit, avec puis sans végétation. */
+  const vegetation = (tier, minimum, cap) => () =>
+    scenario(`Végétation, palier « ${tier} »`, { viewport: { width: 320, height: 180 } }, async (page) => {
+      await openGame(page, url, `&quality=${tier}`);
+      const samples = [];
+      for (const point of [[46, -30, 0], [46, 20, 0], [34, 70, -1.1], [-32, 48, 3.14]]) {
+        samples.push(
+          await page.evaluate(async ([x, z, heading]) => {
+            const { vehicle, rig, terrain, vegetation: plants } = window.__SANDBOX__;
+            const turn = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) };
+            vehicle.body.teleport({ x, y: terrain.height(x, z) + 0.1, z }, turn);
+            rig.snap();
+            const measure = async (visible) => {
+              plants.object.visible = visible;
+              for (let i = 0; i < 3; i += 1) await new Promise(requestAnimationFrame);
+              return { ...window.__ENGINE__.stats };
+            };
+            const [bare, full] = [await measure(false), await measure(true)];
+            return { instances: full.instances, added: full.drawCalls - bare.drawCalls };
+          }, point),
+        );
+      }
+      await page.screenshot({ path: capture(`-vegetation-${tier}`) });
+      const counts = samples.map(({ instances }) => instances);
+      const added = samples.map((sample) => sample.added);
+      assert(Math.min(...counts) >= minimum, `${Math.min(...counts)} plantes affichées, ${minimum} attendues`);
+      assert(Math.max(...counts) <= cap, `${Math.max(...counts)} plantes affichées, plafond de ${cap}`);
+      assert(Math.min(...added) > 0 && Math.max(...added) < 15, `Appels de dessin ajoutés : ${added.join(', ')}`);
+      return [
+        `${counts.join(', ')} plantes en ${samples.length} points du circuit`,
+        `${Math.max(...added)} appels de dessin ajoutés au plus, ombres comprises (limite : 15)`,
+      ];
+    });
+
+  const relief = () => scenario('Voiture lancée hors piste sur le relief', { viewport: TINY }, async (page) => {
+    await openGame(page, url);
+    await page.evaluate(() => {
+      const { vehicle, terrain, rig } = window.__SANDBOX__;
+      const [x, z] = [-8, 0]; // Au milieu du circuit : collines, aucune piste.
+      vehicle.body.teleport({ x, y: terrain.height(x, z) + 0.3, z }, { x: 0, y: 0, z: 0, w: 1 });
+      rig.snap();
+      const { body } = vehicle;
+      const seen = (window.__relief = { lowest: Infinity, heights: [], travelled: 0, last: { x, z } });
+      const watch = () => {
+        const { x: px, y, z: pz } = body.position;
+        const ground = terrain.height(px, pz);
+        seen.lowest = Math.min(seen.lowest, y - ground);
+        seen.heights.push(ground);
+        seen.travelled += Math.hypot(px - seen.last.x, pz - seen.last.z);
+        seen.last = { x: px, z: pz };
+        requestAnimationFrame(watch);
+      };
+      watch();
+    });
+    await page.keyboard.down('ArrowUp');
+    await waitSteps(page, 420);
+    const { lowest, heights, travelled } = await page.evaluate(() => window.__relief);
+    const climb = Math.max(...heights) - Math.min(...heights);
+    assert(travelled > 40, `Voiture bloquée après ${travelled.toFixed(0)} m`);
+    assert(climb > 1.5, `Trajet presque plat (${climb.toFixed(1)} m) : le relief n'est pas testé`);
+    assert(lowest > -0.5, `La voiture est passée ${(-lowest).toFixed(2)} m sous le sol`);
+    return [`${travelled.toFixed(0)} m parcourus, ${climb.toFixed(1)} m de dénivelé, jamais sous le sol`];
+  });
 
   const deviceLoss = () => scenario(
     'Perte du GPU en cours de jeu',
@@ -410,7 +478,10 @@ try {
     await openGame(page, url, '&quality=medium');
     // Les balises et caisses dorment, la voiture est arrêtée : seule sa présence change l'image.
     await page.evaluate(() => {
-      for (const name of ['.hud', '.status', '.help', 'output']) document.querySelector(name).style.display = 'none';
+      for (const name of ['.hud', '.status', '.help', 'output', '[data-engine-debug]']) {
+        document.querySelector(name).style.display = 'none';
+      }
+      window.__SANDBOX__.vegetation.tune({ wind: 0 }); // L'herbe qui bouge fausserait la comparaison.
     });
     await waitSteps(page, 30);
     const shown = await page.screenshot({ path: capture('-medium') });
@@ -704,12 +775,43 @@ try {
     const kept = await page.evaluate(() => window.__SANDBOX__.physics.gravity);
     assert(kept === -3, `Une erreur de saisie a changé la gravité : ${kept}`);
 
+    // Densité : la végétation change, le relief et la voiture ne bougent pas.
+    const readWorld = () =>
+      page.evaluate(() => {
+        const { terrain, vehicle } = window.__SANDBOX__;
+        const { x, y, z } = vehicle.body.position;
+        const { instances } = window.__ENGINE__.stats;
+        return { instances, version: terrain.version, relief: terrain.height(-20, 5), x, z, above: y - terrain.height(x, z) };
+      });
+    const planted = await readWorld();
+    save((next) => {
+      next.vegetation.density = 0.2;
+    });
+    await page.waitForFunction((full) => window.__ENGINE__.stats.instances < full * 0.5, planted.instances, { timeout: 10_000 });
+    const sparse = await readWorld();
+    assert(sparse.version === planted.version && sparse.relief === planted.relief, 'Changer la densité a refait le relief');
+    assert(sparse.instances > 0, 'Plus aucune plante à densité 0,2');
+
+    // Graine : nouveau relief, collider compris, et voiture reposée au départ.
+    save((next) => {
+      next.terrain.seed = 4242;
+    });
+    await page.waitForFunction((version) => window.__SANDBOX__.terrain.version === version + 1, sparse.version, { timeout: 10_000 });
+    await waitSteps(page, 60);
+    const reseeded = await readWorld();
+    assert(Math.abs(reseeded.relief - planted.relief) > 0.2, 'Le relief est le même avec une autre graine');
+    assert(reseeded.instances > sparse.instances * 2, "La végétation n'a pas repoussé");
+    assert(Math.abs(reseeded.above) < 0.15, `Voiture à ${reseeded.above.toFixed(2)} m du nouveau sol`);
+    await page.screenshot({ path: capture('-graine') });
+
     writeFileSync(file, original);
     await page.waitForFunction(() => window.__SANDBOX__.physics.gravity === -14, null, { timeout: 10_000 });
     assert((await problem.count()) === 0, "Le message d'erreur reste affiché après correction");
     assert(await page.evaluate(() => window.__samepage === true), 'La page a été rechargée');
     return [
       `gravité, soleil et caméra appliqués en ${delay} ms, sans rechargement`,
+      `densité : ${planted.instances} puis ${sparse.instances} plantes, relief intact`,
+      `graine : nouveau relief, ${reseeded.instances} plantes, voiture posée au départ`,
       'erreurs de saisie signalées, dernières valeurs valides conservées',
     ];
   });
@@ -721,6 +823,9 @@ try {
     if (failures.length) throw new Error(failures.join('\n  '));
   };
   await throttled();
+  if (IS_DEMO) {
+    await together([vegetation('high', 5000, 14_000), vegetation('medium', 2500, 6000), vegetation('low', 500, 2000), relief]);
+  }
   await together([highTier, deviceLoss, ...unsupported]);
   if (IS_DEMO) {
     await together([

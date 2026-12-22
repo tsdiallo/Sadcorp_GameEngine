@@ -1,3 +1,5 @@
+import { Terrain, type TerrainOptions } from '../world/terrain/terrain.ts';
+import { Vegetation, type VegetationOptions } from '../world/vegetation/vegetation.ts';
 import { ClipRecorder, type ClipRecorderOptions } from '../capture/clip-recorder.ts';
 import { Atmosphere, type AtmosphereSettings } from '../render/atmosphere.ts';
 import { PostProcess, type PostProcessSettings } from '../render/post-process.ts';
@@ -19,6 +21,7 @@ import { ScreenShake } from '../feel/screen-shake.ts';
 import { InputDevices, type Input, type InputOptions } from '../input/input.ts';
 import { RapierPhysics, type Physics, type PhysicsOptions } from '../physics/physics.ts';
 import { applyStyles } from '../ui/styles.ts';
+import { DebugPanel } from '../ui/debug-panel.ts';
 import { FpsCounter } from '../ui/fps-counter.ts';
 import { showNotice, webGpuNotice } from '../ui/notice.ts';
 import { Autoplay, countErrors, isAutoplayRequested, type AutoplayOptions } from './autoplay.ts';
@@ -43,6 +46,10 @@ export interface GameContext {
   createAtmosphere(settings?: Partial<AtmosphereSettings>): Atmosphere;
   /** Tone-mapping ACES, bloom et vignettage, dosés selon le palier GPU. */
   createPostProcess(settings?: Partial<PostProcessSettings>): PostProcess;
+  /** Terrain généré par une graine, avec son collider si `createPhysics` a déjà été appelé. */
+  createTerrain(options?: TerrainOptions): Terrain;
+  /** Plantes instanciées sur un terrain, dosées selon le palier GPU. */
+  createVegetation(terrain: Terrain, options: VegetationOptions): Vegetation;
   /** Enregistrement vidéo du rendu, avec indicateur « REC ». */
   createClipRecorder(options?: ClipRecorderOptions): ClipRecorder;
   /**
@@ -81,6 +88,11 @@ export interface EngineStats {
   readonly droppedMs: number;
   /** Pas gelés par un hitstop, compris dans `steps`. */
   readonly frozenSteps: number;
+  /** Appels de dessin de la dernière image, ombres et post-traitement compris. */
+  readonly drawCalls: number;
+  readonly triangles: number;
+  /** Plantes affichées. */
+  readonly instances: number;
 }
 
 export interface Engine {
@@ -173,6 +185,8 @@ async function run(
   let rig: CameraRig | null = null;
   let atmosphere: Atmosphere | null = null;
   let postProcess: PostProcess | null = null;
+  let terrain: Terrain | null = null;
+  let vegetation: Vegetation | null = null;
   let recorder: ClipRecorder | null = null;
   let autoplay: Autoplay<string> | null = null;
   const once = (existing: unknown, name: string) => {
@@ -251,6 +265,18 @@ async function run(
       once(postProcess, 'createPostProcess');
       return (postProcess = new PostProcess(renderer, scene, camera, quality, settings));
     },
+    createTerrain(terrainOptions = {}) {
+      once(terrain, 'createTerrain');
+      terrain = new Terrain(physics, quality, terrainOptions);
+      scene.add(terrain.object);
+      return terrain;
+    },
+    createVegetation(ground, vegetationOptions) {
+      once(vegetation, 'createVegetation');
+      vegetation = new Vegetation(ground, quality, vegetationOptions, () => atmosphere?.sunDirection ?? null);
+      scene.add(vegetation.object);
+      return vegetation;
+    },
     createClipRecorder(clipOptions = {}) {
       once(recorder, 'createClipRecorder');
       recorder = new ClipRecorder(renderer.domElement, audio, clipOptions, abort.signal);
@@ -274,6 +300,7 @@ async function run(
   if (stopped) throw new Error('Accès au GPU perdu pendant le chargement.');
 
   let frozenSteps = 0;
+  let drawStats = { drawCalls: 0, triangles: 0, instances: 0 };
   const loop = new FixedLoop((dt) => {
     if (hitstop.step()) {
       frozenSteps += 1;
@@ -283,11 +310,13 @@ async function run(
     game.update(dt);
     physics?.step();
     rig?.step(dt);
-    autoplay?.afterStep({ steps: loop.steps, frozenSteps, droppedMs: loop.droppedMs });
+    autoplay?.afterStep({ steps: loop.steps, frozenSteps, droppedMs: loop.droppedMs, ...drawStats });
   });
   const counter = new FpsCounter(quality.tier);
 
-  container.replaceChildren(renderer.domElement, overlay, counter.element);
+  const isDebug = new URLSearchParams(location.search).has('debug') || isAutoplayRequested();
+  const debug = isDebug ? new DebugPanel() : null;
+  container.replaceChildren(renderer.domElement, overlay, counter.element, ...(debug ? [debug.element] : []));
   resize();
   resizeObserver.observe(container);
 
@@ -301,10 +330,14 @@ async function run(
       physics?.interpolate(alpha);
       rig?.apply(alpha);
       game.render?.(alpha);
+      vegetation?.update(camera);
       shake.during(camera, nowMs, () => {
         if (!postProcess?.render()) renderer.render(scene, camera);
       });
+      const { drawCalls, triangles } = renderer.info.render;
+      drawStats = { drawCalls, triangles, instances: vegetation?.instances ?? 0 };
       counter.frame(nowMs);
+      debug?.frame(nowMs, drawStats);
       autoplay?.frame(nowMs);
     } catch (error) {
       stop();
@@ -317,12 +350,14 @@ async function run(
     quality,
     gpu,
     get stats() {
-      return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs, frozenSteps };
+      return { fps: counter.fps, steps: loop.steps, droppedMs: loop.droppedMs, frozenSteps, ...drawStats };
     },
     async dispose() {
       if (stopped) return;
       stop();
       postProcess?.dispose();
+      vegetation?.dispose();
+      terrain?.dispose();
       atmosphere?.dispose();
       await renderer.dispose();
       device.destroy();

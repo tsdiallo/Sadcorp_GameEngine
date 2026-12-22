@@ -35,6 +35,23 @@
     "visibility": 230,
     "groundColor": "#9a6a45"
   },
+  "terrain": {
+    "seed": 7,
+    "size": 440,
+    "segments": 180,
+    "amplitude": 9,
+    "scale": 70,
+    "maxSlope": 34,
+    "rockSlope": 24,
+    "edgeHeight": 18,
+    "grassColor": "#a58a48",
+    "earthColor": "#9a6646",
+    "rockColor": "#8f7762"
+  },
+  "vegetation": {
+    "density": 0.85,
+    "wind": 0.5
+  },
   "image": {
     "exposure": 0.85,
     "bloomStrength": 0.16,
