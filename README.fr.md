@@ -50,7 +50,7 @@ Les collines, la piste, les plantes, la lumière et les caisses ci-dessus vienne
 | Domaine | Ce que tu obtiens |
 | --- | --- |
 | **Rendu** | WebGPU, éclairage HDRI, ombres en cascade, occlusion ambiante, ombres de contact, reflets de la scène, anticrénelage temporel, flou de mouvement, halo, rendu cinéma |
-| **Mondes** | Terrain généré par une graine, avec pistes creusées dans le relief ; jusqu'à 14 000 plantes à l'écran en 12 appels de dessin au plus |
+| **Mondes** | Terrain généré par une graine, avec pistes creusées dans le relief ; jusqu'à 14 000 plantes à l'écran en 15 appels de dessin au plus |
 | **Physique** | Rapier (WebAssembly) à 60 Hz fixes, véhicules à suspension, colliders déduits de tes modèles |
 | **Niveaux** | `level.json` versionné, 4 préréglages de terrain et 4 de lumière, zones de déclenchement, rechargement à chaud |
 | **Commandes** | Clavier de toute disposition, manette, joystick et boutons à l'écran |

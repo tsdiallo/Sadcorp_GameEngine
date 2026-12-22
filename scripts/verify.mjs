@@ -27,6 +27,11 @@ const STEP_MS = 1000 / 60;
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = AUTOPLAY_SCREENS.mobile;
 /** Sans GPU, seule une petite image tient les 100 ms par image au-delà desquels le moteur ralentit le temps. */
+/**
+ * Ces délais repèrent un blocage, ils ne mesurent aucune performance : la CI, plus lente et sans GPU, en a de
+ * plus longs. Les cadences, elles, sont contrôlées par `measureSimulation`.
+ */
+const patient = (ms) => ms * (process.env.CI ? 3 : 1);
 const TINY = { width: 120, height: 68 };
 /** Allers-retours entre l'éditeur et le jeu : une fuite se voit dès le deuxième. */
 const TEST_CYCLES = 3;
@@ -42,6 +47,7 @@ async function scenario(name, { initScript, ...options }, run) {
     ...options,
   });
   try {
+    context.setDefaultTimeout(patient(30_000));
     const page = await context.newPage();
     const errors = [];
     page.on('console', (message) => {
@@ -74,7 +80,7 @@ async function scenario(name, { initScript, ...options }, run) {
 async function openGame(page, url, query = '') {
   await page.goto(`${url}?debug${query}`);
   await page
-    .waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 30, null, { timeout: 45_000 })
+    .waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 30, null, { timeout: patient(45_000) })
     .catch(async () => {
       const text = await page.locator('#app').innerText();
       throw new Error(`Le jeu n'a pas démarré. Contenu affiché : ${text}`);
@@ -457,7 +463,7 @@ try {
     async (page) => {
       await openGame(page, url);
       await page.evaluate(() => window.__device.destroy());
-      const title = await page.getByRole('alert').getByRole('heading').innerText({ timeout: 5000 });
+      const title = await page.getByRole('alert').getByRole('heading').innerText({ timeout: patient(5000) });
       assert(title === 'Affichage interrompu', `Titre inattendu : « ${title} »`);
       return [`message affiché : « ${title} »`];
     },
@@ -476,7 +482,7 @@ try {
     scenario(label, { initScript }, async (page) => {
       await page.goto(url);
       const notice = page.getByRole('alert');
-      await notice.waitFor({ timeout: 10_000 });
+      await notice.waitFor({ timeout: patient(10_000) });
       const title = await notice.getByRole('heading').innerText();
       assert(title === 'WebGPU indisponible', `Titre inattendu : « ${title} »`);
       assert((await page.locator('canvas').count()) === 0, 'Un canvas est affiché malgré tout');
@@ -512,7 +518,7 @@ try {
       mimeType: 'model/gltf-binary',
       buffer: Buffer.from('ceci n’est pas un modèle 3D'),
     });
-    await page.locator('#info[data-state=error]').waitFor({ timeout: 5000 });
+    await page.locator('#info[data-state=error]').waitFor({ timeout: patient(5000) });
 
     const tiles = await renderContactSheet(page, report, capture('-planche-contact'));
     assert(tiles.length === 6, `${tiles.length} vues au lieu de 6`);
@@ -581,7 +587,7 @@ try {
     await page.keyboard.down('ArrowUp');
     const indicator = page.locator('[data-engine-clip]');
     const save = async (trigger, suffix) => {
-      const waiting = page.waitForEvent('download', { timeout: 30_000 });
+      const waiting = page.waitForEvent('download', { timeout: patient(30_000) });
       await trigger();
       const download = await waiting;
       assert(/^sandbox-demo-.+\.webm$/.test(download.suggestedFilename()), `Nom inattendu : ${download.suggestedFilename()}`);
@@ -592,7 +598,7 @@ try {
     };
 
     await page.keyboard.press('c');
-    await indicator.filter({ hasText: /REC \d/ }).waitFor({ timeout: 5000 });
+    await indicator.filter({ hasText: /REC \d/ }).waitFor({ timeout: patient(5000) });
     const before = await page.evaluate(() => window.__ENGINE__.stats.steps);
     const full = await save(async () => {
       await page.waitForTimeout(2000);
@@ -607,10 +613,10 @@ try {
     assert(steps > 100, `La simulation s'est arrêtée pendant l'enregistrement (${steps} pas)`);
 
     await page.keyboard.press('c');
-    await indicator.filter({ hasText: /REC 2/ }).waitFor({ timeout: 8000 });
+    await indicator.filter({ hasText: /REC 2/ }).waitFor({ timeout: patient(8000) });
     const short = await save(() => page.keyboard.press('c'), '-clip-court');
     assert(short.duration > 1.8 && short.duration < 4, `Arrêt manuel : clip de ${short.duration} s`);
-    await indicator.filter({ hasText: /enregistré/ }).waitFor({ timeout: 5000 });
+    await indicator.filter({ hasText: /enregistré/ }).waitFor({ timeout: patient(5000) });
     return [
       `arrêt automatique : ${full.duration.toFixed(2)} s, ${full.width}×${full.height}, image et son, ${(full.size / 1e6).toFixed(1)} Mo`,
       `arrêt manuel : ${short.duration.toFixed(2)} s`,
@@ -776,9 +782,9 @@ try {
     assert((await page.evaluate(() => window.__SANDBOX__.rig.mode)) === 'topdown', 'Bouton de caméra sans effet');
     assert(await page.evaluate(() => window.__SANDBOX__.audio.unlocked), 'Son non débloqué au doigt');
     await page.getByRole('button', { name: 'Enregistrer un clip' }).tap();
-    await page.locator('[data-engine-clip=recording]').waitFor({ timeout: 5000 });
+    await page.locator('[data-engine-clip=recording]').waitFor({ timeout: patient(5000) });
     await assertTidyHud(page);
-    const download = page.waitForEvent('download', { timeout: 10_000 });
+    const download = page.waitForEvent('download', { timeout: patient(10_000) });
     await page.getByRole('button', { name: 'Enregistrer un clip' }).tap();
     await download;
     await page.screenshot({ path: capture('-mobile-dessus') });
@@ -821,7 +827,7 @@ try {
     await page.waitForFunction(
       () => window.__SANDBOX__.physics.gravity === -3 && window.__SANDBOX__.level.data.lighting.sunElevation === 60,
       null,
-      { timeout: 10_000 },
+      { timeout: patient(10_000) },
     );
     const delay = Date.now() - started;
     await waitSteps(page, 90);
@@ -830,13 +836,13 @@ try {
     save((next) => {
       next.physics.gravity = 'forte';
     });
-    await problem.filter({ hasText: 'physics.gravity : nombre attendu' }).waitFor({ timeout: 5000 });
+    await problem.filter({ hasText: 'physics.gravity : nombre attendu' }).waitFor({ timeout: patient(5000) });
     writeFileSync(file, '{ "physics": ');
-    await problem.filter({ hasText: 'JSON illisible' }).waitFor({ timeout: 5000 });
+    await problem.filter({ hasText: 'JSON illisible' }).waitFor({ timeout: patient(5000) });
     saveLevel((next) => {
       next.objects[2].position[1] = 'haut';
     });
-    await problem.filter({ hasText: 'objects[2].position[1] : nombre attendu' }).waitFor({ timeout: 5000 });
+    await problem.filter({ hasText: 'objects[2].position[1] : nombre attendu' }).waitFor({ timeout: patient(5000) });
     const kept = await page.evaluate(() => window.__SANDBOX__.physics.gravity);
     assert(kept === -3, `Une erreur de saisie a changé la gravité : ${kept}`);
 
@@ -852,7 +858,7 @@ try {
     saveLevel((next) => {
       next.vegetation.density = 0.2;
     });
-    await page.waitForFunction((full) => window.__ENGINE__.stats.instances < full * 0.5, planted.instances, { timeout: 10_000 });
+    await page.waitForFunction((full) => window.__ENGINE__.stats.instances < full * 0.5, planted.instances, { timeout: patient(10_000) });
     const sparse = await readWorld();
     assert(sparse.version === planted.version && sparse.relief === planted.relief, 'Changer la densité a refait le relief');
     assert(sparse.instances > 0, 'Plus aucune plante à densité 0,2');
@@ -861,7 +867,7 @@ try {
     saveLevel((next) => {
       next.terrain.seed = 4242;
     });
-    await page.waitForFunction((version) => window.__SANDBOX__.terrain.version === version + 1, sparse.version, { timeout: 10_000 });
+    await page.waitForFunction((version) => window.__SANDBOX__.terrain.version === version + 1, sparse.version, { timeout: patient(10_000) });
     await waitSteps(page, 60);
     const reseeded = await readWorld();
     assert(Math.abs(reseeded.relief - planted.relief) > 0.2, 'Le relief est le même avec une autre graine');
@@ -874,7 +880,7 @@ try {
     await page.waitForFunction(
       () => window.__SANDBOX__.physics.gravity === -14 && window.__SANDBOX__.level.data.terrain.seed === 7,
       null,
-      { timeout: 10_000 },
+      { timeout: patient(10_000) },
     );
     assert((await problem.count()) === 0, "Le message d'erreur reste affiché après correction");
     assert(await page.evaluate(() => window.__samepage === true), 'La page a été rechargée');
@@ -908,7 +914,7 @@ try {
 
   const openEditor = async (page, gameUrl) => {
     await page.goto(`${gameUrl}editor.html?quality=low&debug`);
-    await page.waitForFunction(() => window.__EDITOR__ !== undefined, null, { timeout: 45_000 }).catch(async () => {
+    await page.waitForFunction(() => window.__EDITOR__ !== undefined, null, { timeout: patient(45_000) }).catch(async () => {
       throw new Error(`Éditeur indisponible : ${await page.locator('body').innerText()}`);
     });
   };
@@ -988,7 +994,7 @@ try {
     // Export : le fichier téléchargé et le presse-papiers portent le même texte, relu et validé.
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter level.json' }).click()]);
     const exported = readFileSync(await download.path(), 'utf8');
-    await page.locator('#status', { hasText: 'copié dans le presse-papiers' }).waitFor({ timeout: 5000 });
+    await page.locator('#status', { hasText: 'copié dans le presse-papiers' }).waitFor({ timeout: patient(5000) });
     assert((await page.evaluate(() => navigator.clipboard.readText())) === exported, 'Le presse-papiers diffère du fichier');
     assert(download.suggestedFilename() === 'level.json', `Fichier nommé ${download.suggestedFilename()}`);
     const schema = JSON.parse(readFileSync(join(ROOT, 'engine', 'level', 'level.schema.json'), 'utf8'));
@@ -1051,7 +1057,7 @@ try {
       const handle = await page.waitForSelector('#test');
       const game = await handle.contentFrame();
       await handle.dispose(); // sinon ce script garderait lui-même le cadre en mémoire
-      await game.waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 20 && window.__SANDBOX__, null, { timeout: 45_000 });
+      await game.waitForFunction(() => (window.__ENGINE__?.stats.steps ?? 0) > 20 && window.__SANDBOX__, null, { timeout: patient(45_000) });
       if (cycle === 1) {
         assert(JSON.stringify(await game.evaluate(() => window.__SANDBOX__.level.data)) === JSON.stringify(draft), "Le jeu testé n'a pas reçu le brouillon");
         const paused = await page.evaluate(() => window.__ENGINE__.stats.steps);
@@ -1071,7 +1077,7 @@ try {
     assert(last.documents <= first.documents && last.listeners <= first.listeners, `Pages de test non libérées : ${trace}`);
     assert(last.heapMb - first.heapMb < 5, `Mémoire en hausse à chaque test : ${trace}`);
     const before = await page.evaluate(() => window.__ENGINE__.stats.steps);
-    await page.waitForFunction((steps) => window.__ENGINE__.stats.steps > steps, before, { timeout: 10_000 });
+    await page.waitForFunction((steps) => window.__ENGINE__.stats.steps > steps, before, { timeout: patient(10_000) });
     return [
       "le jeu testé reçoit le niveau en cours, l'éditeur se met en pause puis reprend",
       `${TEST_CYCLES} allers-retours ; cadres/documents/écouteurs/Mo : ${trace}`,
@@ -1119,7 +1125,7 @@ try {
   const pwa = () => scenario('Installation PWA et hors ligne', pwaOptions, async (page, context) => {
     await openGame(page, url);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, {
-      timeout: 10_000,
+      timeout: patient(10_000),
     });
     const cdp = await context.newCDPSession(page);
     const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
@@ -1128,7 +1134,7 @@ try {
       `PWA non installable : ${installabilityErrors.map((error) => error.errorId).join(', ')}`,
     );
     await page
-      .waitForFunction(() => window.__installOffered === true, null, { timeout: 10_000 })
+      .waitForFunction(() => window.__installOffered === true, null, { timeout: patient(10_000) })
       .catch(() => {
         throw new Error("Le navigateur n'a pas proposé l'installation");
       });

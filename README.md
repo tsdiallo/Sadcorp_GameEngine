@@ -50,7 +50,7 @@ The hills, the road, the plants, the light and the crates above all come from on
 | Area | What you get |
 | --- | --- |
 | **Rendering** | WebGPU, HDRI lighting, cascaded shadows, ambient occlusion, contact shadows, screen-space reflections, temporal antialiasing, motion blur, bloom, filmic tone mapping |
-| **Worlds** | Seeded terrain with roads carved into it, up to 14,000 plants on screen in at most 12 draw calls |
+| **Worlds** | Seeded terrain with roads carved into it, up to 14,000 plants on screen in at most 15 draw calls |
 | **Physics** | Rapier (WebAssembly) at a fixed 60 Hz, vehicles with suspension, colliders deduced from your models |
 | **Levels** | Versioned `level.json`, 4 terrain and 4 lighting presets, trigger zones, live reload |
 | **Input** | Keyboard on any layout, gamepad, on-screen joystick and buttons |

@@ -226,7 +226,7 @@ if (terrain.tune({ seed: 8 })) { /* nouveau relief et nouveau collider : replace
 - **Végétation.** Une espèce réunit au moins 2 modèles (niveaux de détail), un habitat (pente, altitude,
   distance au chemin, bosquets) et une part du budget. `clearings` garde des zones nues. Les plantes n'ont pas de collision.
 - **Coût.** Un appel de dessin par espèce et par niveau de détail, plus les ombres des arbres et des buissons
-  proches : 12 au plus dans la démo.
+  proches : 13 mesurés au plus dans la démo, et `npm run verify` refuse d'atteindre 15.
 - **Compteurs.** `?debug` et `?auto=1` affichent les instances et les appels de dessin de l'image.
 
 | Palier | Plafond de plantes affichées | Portée des plantes |
