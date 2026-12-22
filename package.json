@@ -2,6 +2,25 @@
   "name": "sadcorp-gameengine",
   "private": true,
   "version": "0.1.0",
+  "description": "WebGPU 3D game engine for the browser, with a visual level editor.",
+  "license": "MIT",
+  "homepage": "https://github.com/tsdiallo/Sadcorp_GameEngine#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tsdiallo/Sadcorp_GameEngine.git"
+  },
+  "bugs": "https://github.com/tsdiallo/Sadcorp_GameEngine/issues",
+  "keywords": [
+    "game-engine",
+    "webgpu",
+    "threejs",
+    "typescript",
+    "level-editor",
+    "rapier",
+    "physics",
+    "procedural-generation",
+    "pwa"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.18"
