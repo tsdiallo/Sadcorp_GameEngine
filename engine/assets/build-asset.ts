@@ -111,6 +111,8 @@ function installLods(groups: readonly LodNode[][], largestDimension: number): vo
     if (group.length < 2) continue;
     const parent = group[0]!.node.parent!;
     const lod = new LOD();
+    // `Roue_AVG_LOD0` → « Roue_AVG » : le jeu peut retrouver une pièce par son nom et l'animer.
+    lod.name = originalName(group[0]!.node).replace(/[_\-. ]?LOD_?\d+(\.\d+)?$/i, '');
     // La distance à la caméra se mesure depuis le LOD : on le place au centre de l'objet.
     const center = measure(meshesIn(group[0]!.node)).getCenter(new Vector3());
     lod.position.copy(parent.worldToLocal(center));

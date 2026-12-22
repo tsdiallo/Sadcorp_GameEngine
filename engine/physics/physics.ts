@@ -1,7 +1,9 @@
 import type * as Rapier from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import type { Collider, Point3 } from '../assets/collider.ts';
+import type { TerrainShape } from '../assets/terrain-geometry.ts';
 import { SIMULATION_HZ } from '../core/fixed-loop.ts';
+import { Vehicle, type VehicleOptions } from './vehicle.ts';
 
 export interface PhysicsOptions {
   /** Accélération verticale en m/s², négative vers le bas. Par défaut -9,81. */
@@ -27,6 +29,13 @@ export interface BodyOptions {
   readonly restitution?: number;
   /** Interdit toute rotation : personnage qui reste debout. */
   readonly upright?: boolean;
+  /** Centre de masse, dans le repère de l'asset. Plus bas = plus stable. Exige `mass`. */
+  readonly centerOfMass?: Point3;
+}
+
+/** Relief décrit par une fonction de hauteur. Donner la même forme à `createTerrainGeometry`. */
+export interface TerrainOptions extends TerrainShape {
+  readonly friction?: number;
 }
 
 export interface Impact {
@@ -51,6 +60,9 @@ export interface RayOptions {
 export interface Physics {
   gravity: number;
   add(options: BodyOptions): PhysicsBody;
+  addTerrain(options: TerrainOptions): PhysicsBody;
+  /** Pose un corps dynamique sur des roues à suspension. Il se pilote ensuite avec `drive`. */
+  addVehicle(options: VehicleOptions): Vehicle;
   remove(body: PhysicsBody): void;
   raycast(origin: Point3, direction: Point3, maxDistance: number, options?: RayOptions): RayHit | null;
   /** `true` si le corps, supposé debout, repose sur quelque chose. */
@@ -105,8 +117,9 @@ export class PhysicsBody {
   }
 
   /** Déplace le corps d'un coup et annule son élan, sans trajet visible entre les deux points. */
-  teleport(position: Point3): void {
+  teleport(position: Point3, rotation?: Quaternion): void {
     this.raw.setTranslation(position, true);
+    if (rotation) this.raw.setRotation(rotation, true);
     this.raw.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.raw.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.read();
@@ -151,12 +164,18 @@ export class PhysicsBody {
 
 const DENSITY = 100; // kg/m³
 
+const volumeOf = (collider: Collider): Point3 =>
+  collider.shape === 'box'
+    ? collider.size
+    : { x: collider.radius * 2, y: collider.height, z: collider.radius * 2 };
+
 /** @internal Partie réservée au moteur : c'est elle qui garantit l'avance au pas fixe. */
 export class RapierPhysics implements Physics {
   readonly #rapier: typeof Rapier;
   readonly #world: Rapier.World;
   readonly #events: Rapier.EventQueue;
   readonly #bodies = new Map<number, PhysicsBody>();
+  readonly #vehicles = new Set<Vehicle>();
 
   /** Import dynamique : un jeu sans physique démarre sans attendre Rapier (WASM, 4,3 Mo). */
   static async create(options: PhysicsOptions = {}): Promise<RapierPhysics> {
@@ -180,11 +199,13 @@ export class RapierPhysics implements Physics {
     this.#world.gravity = { x: 0, y: value, z: 0 };
     // Un corps endormi ignorerait la nouvelle gravité.
     for (const body of this.#bodies.values()) body.raw.wakeUp();
+    for (const vehicle of this.#vehicles) vehicle.gravity = value;
   }
 
   add(options: BodyOptions): PhysicsBody {
     const rapier = this.#rapier;
-    const { type, collider, object, friction = 0.6, restitution = 0, mass, upright = false } = options;
+    const { type, collider, object, friction = 0.6, restitution = 0, mass, upright = false, centerOfMass } = options;
+    if (centerOfMass && mass === undefined) throw new TypeError('centerOfMass exige aussi mass');
     const position = options.position ?? object?.position ?? { x: 0, y: 0, z: 0 };
     const description = type === 'fixed' ? rapier.RigidBodyDesc.fixed() : rapier.RigidBodyDesc.dynamic();
     description
@@ -205,14 +226,61 @@ export class RapierPhysics implements Physics {
       .setActiveEvents(type === 'dynamic' ? rapier.ActiveEvents.COLLISION_EVENTS : rapier.ActiveEvents.NONE);
     if (friction === 0) shape.setFrictionCombineRule(rapier.CoefficientCombineRule.Min);
     if (mass === undefined) shape.setDensity(DENSITY);
-    else shape.setMass(mass);
+    else if (centerOfMass) {
+      const { x, y, z } = volumeOf(collider);
+      const inertia = { x: (mass * (y * y + z * z)) / 12, y: (mass * (x * x + z * z)) / 12, z: (mass * (x * x + y * y)) / 12 };
+      const offset = {
+        x: centerOfMass.x - collider.center.x,
+        y: centerOfMass.y - collider.center.y,
+        z: centerOfMass.z - collider.center.z,
+      };
+      shape.setMassProperties(mass, offset, inertia, { x: 0, y: 0, z: 0, w: 1 });
+    } else shape.setMass(mass);
 
     const body = new PhysicsBody(options, raw);
     this.#bodies.set(this.#world.createCollider(shape, raw).handle, body);
     return body;
   }
 
+  addTerrain({ size, segments, height, friction = 0.9 }: TerrainOptions): PhysicsBody {
+    const rapier = this.#rapier;
+    const side = segments + 1;
+    // Rapier range les hauteurs colonne par colonne : lignes selon z, colonnes selon x.
+    const heights = new Float32Array(side * side);
+    let [low, high] = [Infinity, -Infinity];
+    for (let column = 0; column < side; column += 1) {
+      for (let row = 0; row < side; row += 1) {
+        const y = height((column / segments - 0.5) * size, (row / segments - 0.5) * size);
+        heights[column * side + row] = y;
+        low = Math.min(low, y);
+        high = Math.max(high, y);
+      }
+    }
+    const raw = this.#world.createRigidBody(rapier.RigidBodyDesc.fixed());
+    const shape = rapier.ColliderDesc.heightfield(segments, segments, heights, { x: size, y: 1, z: size });
+    const bounds: Collider = {
+      shape: 'box',
+      center: { x: 0, y: (low + high) / 2, z: 0 },
+      size: { x: size, y: high - low, z: size },
+    };
+    const body = new PhysicsBody({ type: 'fixed', collider: bounds }, raw);
+    this.#bodies.set(this.#world.createCollider(shape.setFriction(friction), raw).handle, body);
+    return body;
+  }
+
+  addVehicle(options: VehicleOptions): Vehicle {
+    if (options.body.type !== 'dynamic') throw new TypeError('Un véhicule exige un corps « dynamic »');
+    const vehicle = new Vehicle(options, this.#world.createVehicleController(options.body.raw), this.gravity);
+    this.#vehicles.add(vehicle);
+    return vehicle;
+  }
+
   remove(body: PhysicsBody): void {
+    for (const vehicle of this.#vehicles) {
+      if (vehicle.body !== body) continue;
+      this.#vehicles.delete(vehicle);
+      this.#world.removeVehicleController(vehicle.raw);
+    }
     for (const [handle, candidate] of this.#bodies) {
       if (candidate !== body) continue;
       this.#bodies.delete(handle);
@@ -259,6 +327,7 @@ export class RapierPhysics implements Physics {
 
   step(): void {
     for (const body of this.#bodies.values()) if (body.type === 'dynamic') body.save();
+    for (const vehicle of this.#vehicles) vehicle.step(1 / SIMULATION_HZ);
     this.#world.step(this.#events);
     for (const body of this.#bodies.values()) if (body.type === 'dynamic') body.read();
 
@@ -274,9 +343,11 @@ export class RapierPhysics implements Physics {
 
   interpolate(alpha: number): void {
     for (const body of this.#bodies.values()) if (body.type === 'dynamic') body.interpolate(alpha);
+    for (const vehicle of this.#vehicles) vehicle.interpolate(alpha);
   }
 
   dispose(): void {
+    this.#vehicles.clear();
     this.#bodies.clear();
     this.#events.free();
     this.#world.free();

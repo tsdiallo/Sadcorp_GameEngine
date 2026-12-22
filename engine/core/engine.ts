@@ -1,4 +1,7 @@
-import { NoToneMapping, PerspectiveCamera, Scene, WebGPURenderer, type ToneMapping } from 'three/webgpu';
+import { ClipRecorder, type ClipRecorderOptions } from '../capture/clip-recorder.ts';
+import { Atmosphere, type AtmosphereSettings } from '../render/atmosphere.ts';
+import { PostProcess, type PostProcessSettings } from '../render/post-process.ts';
+import { BasicShadowMap, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, type ToneMapping } from 'three/webgpu';
 import { detectWebGpu } from '../gpu/detect.ts';
 import {
   isQualityTier,
@@ -18,6 +21,7 @@ import { RapierPhysics, type Physics, type PhysicsOptions } from '../physics/phy
 import { applyStyles } from '../ui/styles.ts';
 import { FpsCounter } from '../ui/fps-counter.ts';
 import { showNotice, webGpuNotice } from '../ui/notice.ts';
+import { Autoplay, countErrors, isAutoplayRequested, type AutoplayOptions } from './autoplay.ts';
 import { FixedLoop } from './fixed-loop.ts';
 
 export interface GameContext {
@@ -35,6 +39,17 @@ export interface GameContext {
   createPhysics(options?: PhysicsOptions): Promise<Physics>;
   createInput<Action extends string>(options: InputOptions<Action>): Input<Action>;
   createCameraRig(options: CameraRigOptions): CameraRig;
+  /** Ciel, soleil, reflets et brume, dosés selon le palier GPU. */
+  createAtmosphere(settings?: Partial<AtmosphereSettings>): Atmosphere;
+  /** Tone-mapping ACES, bloom et vignettage, dosés selon le palier GPU. */
+  createPostProcess(settings?: Partial<PostProcessSettings>): PostProcess;
+  /** Enregistrement vidéo du rendu, avec indicateur « REC ». */
+  createClipRecorder(options?: ClipRecorderOptions): ClipRecorder;
+  /**
+   * Séquence de démonstration jouée si l'URL contient `?auto=1` ; ignorée sinon.
+   * À appeler après `createInput`. Retourne `true` si le pilote est actif.
+   */
+  createAutoplay<Action extends string>(options: AutoplayOptions<Action>): boolean;
 }
 
 /**
@@ -137,8 +152,10 @@ async function run(
   const renderer = new WebGPURenderer({ device, antialias: quality.antialias });
   renderer.toneMapping = options.toneMapping ?? NoToneMapping;
   renderer.shadowMap.enabled = quality.shadowMapSize > 0;
+  renderer.shadowMap.type = quality.softShadows ? PCFShadowMap : BasicShadowMap;
 
   const abort = new AbortController();
+  const errorCount = isAutoplayRequested() ? countErrors(abort.signal) : () => 0;
   const audio = new AudioManager();
   const hitstop = new Hitstop();
   const shake = new ScreenShake();
@@ -152,8 +169,12 @@ async function run(
   applyStyles(overlay, { position: 'absolute', inset: '0', pointerEvents: 'none' });
 
   let physics: RapierPhysics | null = null;
-  let input: Pick<InputDevices<string>, 'poll'> & { state: { step(dt: number): void } } | null = null;
+  let input: InputDevices<string> | null = null;
   let rig: CameraRig | null = null;
+  let atmosphere: Atmosphere | null = null;
+  let postProcess: PostProcess | null = null;
+  let recorder: ClipRecorder | null = null;
+  let autoplay: Autoplay<string> | null = null;
   const once = (existing: unknown, name: string) => {
     if (existing) throw new Error(`${name} ne peut être appelé qu'une fois par jeu`);
   };
@@ -215,12 +236,35 @@ async function run(
     createInput<Action extends string>(inputOptions: InputOptions<Action>) {
       once(input, 'createInput');
       const devices = new InputDevices(container, overlay, inputOptions, abort.signal);
-      input = devices;
+      input = devices as unknown as InputDevices<string>;
       return devices.state;
     },
     createCameraRig(rigOptions) {
       once(rig, 'createCameraRig');
       return (rig = new CameraRig(camera, rigOptions));
+    },
+    createAtmosphere(settings = {}) {
+      once(atmosphere, 'createAtmosphere');
+      return (atmosphere = new Atmosphere(renderer, scene, quality, settings));
+    },
+    createPostProcess(settings = {}) {
+      once(postProcess, 'createPostProcess');
+      return (postProcess = new PostProcess(renderer, scene, camera, quality, settings));
+    },
+    createClipRecorder(clipOptions = {}) {
+      once(recorder, 'createClipRecorder');
+      recorder = new ClipRecorder(renderer.domElement, audio, clipOptions, abort.signal);
+      overlay.append(recorder.element);
+      return recorder;
+    },
+    createAutoplay<Action extends string>(autoplayOptions: AutoplayOptions<Action>) {
+      once(autoplay, 'createAutoplay');
+      if (!input) throw new Error('createAutoplay doit être appelé après createInput');
+      if (!isAutoplayRequested()) return false;
+      autoplay = new Autoplay<string>(autoplayOptions as AutoplayOptions<string>, quality.tier, errorCount);
+      input.state.follow(autoplay.next);
+      overlay.append(autoplay.element);
+      return true;
     },
   };
   const game = await Promise.resolve(createGame(context)).catch((error: unknown) => {
@@ -239,6 +283,7 @@ async function run(
     game.update(dt);
     physics?.step();
     rig?.step(dt);
+    autoplay?.afterStep({ steps: loop.steps, frozenSteps, droppedMs: loop.droppedMs });
   });
   const counter = new FpsCounter(quality.tier);
 
@@ -256,8 +301,11 @@ async function run(
       physics?.interpolate(alpha);
       rig?.apply(alpha);
       game.render?.(alpha);
-      shake.during(camera, nowMs, () => renderer.render(scene, camera));
+      shake.during(camera, nowMs, () => {
+        if (!postProcess?.render()) renderer.render(scene, camera);
+      });
       counter.frame(nowMs);
+      autoplay?.frame(nowMs);
     } catch (error) {
       stop();
       device.destroy();
@@ -274,6 +322,8 @@ async function run(
     async dispose() {
       if (stopped) return;
       stop();
+      postProcess?.dispose();
+      atmosphere?.dispose();
       await renderer.dispose();
       device.destroy();
       physics?.dispose();

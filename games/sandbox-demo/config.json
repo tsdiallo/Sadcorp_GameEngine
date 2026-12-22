@@ -1,32 +1,50 @@
 {
   "physics": {
-    "gravity": -24
+    "gravity": -14
   },
-  "player": {
-    "speed": 7,
-    "acceleration": 60,
-    "jumpHeight": 1.6
+  "car": {
+    "topSpeed": 32,
+    "acceleration": 11,
+    "braking": 18,
+    "steerAngle": 34,
+    "grip": 1,
+    "drift": 0.5,
+    "suspensionHz": 2.2
   },
-  "shock": {
-    "force": 9,
-    "radius": 4.5,
+  "impact": {
+    "minSpeed": 5,
     "hitstopMs": 50,
-    "shakeIntensity": 0.7,
-    "shakeMs": 350
+    "shakeIntensity": 0.5,
+    "shakeMs": 300
   },
   "camera": {
-    "mode": "tps",
+    "mode": "chase",
     "sensitivity": 1,
-    "tps": { "distance": 6.5, "pitch": 20, "fov": 55, "followHz": 3.2 },
-    "topdown": { "distance": 15, "pitch": 62, "fov": 45, "followHz": 2 },
-    "chase": { "distance": 7, "pitch": 16, "fov": 62, "followHz": 2.6 }
+    "tps": { "distance": 7.5, "pitch": 14, "fov": 52, "followHz": 4 },
+    "topdown": { "distance": 34, "pitch": 58, "fov": 42, "followHz": 2.5 },
+    "chase": { "distance": 6.6, "pitch": 11, "fov": 60, "followHz": 4 }
   },
-  "lighting": {
-    "background": "#1b2333",
-    "skyColor": "#a9c4ff",
-    "skyIntensity": 1.4,
-    "sunColor": "#ffe2b8",
-    "sunIntensity": 3.2
+  "atmosphere": {
+    "sunElevation": 11,
+    "sunAzimuth": 58,
+    "sunColor": "#ffa860",
+    "sunIntensity": 11,
+    "skyIntensity": 0.9,
+    "environmentIntensity": 1,
+    "dust": 1.8,
+    "visibility": 230,
+    "groundColor": "#9a6a45"
+  },
+  "image": {
+    "exposure": 0.85,
+    "bloomStrength": 0.16,
+    "bloomRadius": 0.5,
+    "bloomThreshold": 1.4,
+    "vignette": 0.3
+  },
+  "dust": {
+    "color": "#d9a878",
+    "opacity": 0.5
   },
   "audio": {
     "volume": 0.6

@@ -15,7 +15,8 @@
     "preview": "vite preview",
     "check-asset": "node scripts/check-asset.mjs",
     "contact-sheet": "node scripts/contact-sheet.mjs",
-    "make-demo-asset": "node scripts/make-demo-asset.mjs",
+    "make-demo-asset": "node scripts/make-demo-asset.mjs && node scripts/make-demo-car.mjs",
+    "autoplay": "npm run build && node scripts/autoplay.mjs",
     "verify": "npm run check:boundaries && npm run test && npm run build && node scripts/verify.mjs"
   },
   "dependencies": {

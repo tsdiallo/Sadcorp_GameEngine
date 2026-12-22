@@ -21,8 +21,9 @@ npm run dev
 | `npm test` | Tests unitaires |
 | `npm run check-asset -- <fichier.glb>` | Rapport JSON sur un asset |
 | `npm run contact-sheet -- <fichier.glb>` | Planche-contact PNG, 6 angles |
-| `npm run make-demo-asset` | Régénère la caisse de démonstration |
-| `npm run verify` | Isolation, tests, build, puis contrôle headless avec captures dans `artifacts/verify/` |
+| `npm run make-demo-asset` | Régénère la caisse et la voiture de démonstration |
+| `npm run autoplay` | Joue `/?auto=1`, captures PC et mobile et métriques dans `artifacts/autoplay/` |
+| `npm run verify` | Isolation, tests, build, puis contrôle headless avec captures dans `artifacts/verify/` (environ 5 min sans GPU) |
 
 Les commandes de jeu ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GAME=mon-jeu npm run dev`
 (PowerShell : `$env:GAME='mon-jeu'; npm run dev`).
@@ -32,13 +33,15 @@ Les commandes de jeu ciblent `sandbox-demo` par défaut. Pour un autre jeu : `GA
 ```
 engine/            moteur réutilisable, sans code propre à un jeu
   index.ts         API publique, seul module importable par un jeu
-  assets/          chargement et normalisation des .glb
+  assets/          chargement et normalisation des .glb, maillage de relief
+  capture/         enregistrement de clips vidéo
   config/          réglages config.json, validés et rechargés à chaud
-  core/            démarrage et boucle à pas fixe
+  core/            démarrage, boucle à pas fixe, pilote automatique
   feel/            hitstop, secousse, easing, ressorts, audio, caméras
   gpu/             détection WebGPU et paliers de qualité
   input/           clavier, manette, tactile et viewport mobile
-  physics/         Rapier (WASM), avancé par la boucle fixe
+  physics/         Rapier (WASM), avancé par la boucle fixe, véhicules
+  render/          ciel, soleil, reflets, brume, post-traitement, poussière
   ui/              compteur FPS et écrans d'information
   pwa/             enregistrement du service worker
 games/<jeu>/       une application autonome par jeu
@@ -50,6 +53,31 @@ tests/             tests unitaires
 
 Un jeu n'importe que `@engine` et ses propres fichiers, la Chambre Noire aussi. `engine/` n'importe que Three.js, Rapier
 et ses propres fichiers. `npm run check:boundaries` le vérifie.
+
+## Scène vitrine
+
+`games/sandbox-demo/` : une voiture de rallye sur une piste de désert, au soleil rasant.
+
+| Commande | Clavier | Manette | Tactile |
+| --- | --- | --- | --- |
+| Conduire | ZQSD, WASD ou flèches | Stick gauche, gâchettes | Joystick |
+| Frein à main | Espace | A / Croix | « Frein » |
+| Caméra libre, de dessus, de poursuite | 1, 2, 3 | | Boutons |
+| Clip vidéo | C | | Bouton rouge |
+| Son, retour au départ | M, R | Start (départ) | Bouton « Son » |
+
+Pour utiliser une autre voiture, remplacer `public/assets/rally-car.glb`. Ses roues doivent être des objets
+nommés `Roue_AVG`, `Roue_AVD`, `Roue_ARG` et `Roue_ARD` (suffixe `_LOD0`, `_LOD1`… possible) ; leur position et
+leur rayon sont lus dans le modèle.
+
+### Pilote automatique
+
+`/?auto=1` joue 5 secondes de commandes fixes et ignore le joueur, sauf pour le clip et le son. À la fin, le
+résumé s'affiche et se lit dans `window.__AUTOPLAY__` : FPS médian, FPS des 5 % d'images les plus lentes,
+erreurs console, pas simulés et état final de la voiture. Cet état est identique à chaque passage sur une même machine.
+
+`npm run autoplay` émule le GPU : ses FPS n'ont pas de valeur. `npm run autoplay -- --gpu` ouvre une fenêtre et
+mesure le vrai GPU.
 
 ## Créer un jeu
 
@@ -124,6 +152,51 @@ void startEngine(app, async (context) => {
 - **Interface.** Ajouter le HTML du jeu dans `context.overlay`, avec `pointer-events: auto` sur les boutons.
 - **Poids.** Rapier pèse 4,3 Mo (1,7 Mo compressé), dans un fichier à part. Un jeu sans `createPhysics`
   démarre sans lui, mais le service worker le télécharge ensuite en arrière-plan pour le mode hors ligne.
+
+### Rendu
+
+```ts
+const atmosphere = context.createAtmosphere({ sunElevation: 10, sunAzimuth: 60 }); // degrés
+const image = context.createPostProcess({ exposure: 0.9, bloomStrength: 0.15 });
+atmosphere.tune({ visibility: 300 }); // tout se règle à chaud
+```
+
+Le ciel, les ombres, les reflets et la brume viennent du même soleil, sans fichier HDR. Le tone-mapping ACES est
+actif partout ; le reste dépend du palier :
+
+| Palier | Ombres (par cascade, 2 cascades) | Portée | Bloom et vignettage | Antialiasing |
+| --- | --- | --- | --- | --- |
+| `low` | 1024 px, bords nets | 45 m | non | non |
+| `medium` | 2048 px, bords doux | 80 m | oui | oui |
+| `high` | 4096 px, bords doux | 140 m | oui | oui |
+
+`Puffs` dessine poussière et fumée. `TSL` donne accès aux shaders de Three.js pour les matériaux du jeu.
+
+### Véhicule et relief
+
+```ts
+const terrain = { size: 200, segments: 100, height: (x, z) => Math.sin(x / 10) };
+scene.add(new THREE.Mesh(createTerrainGeometry(terrain), material));
+physics.addTerrain(terrain); // mêmes mailles que le visuel
+
+const vehicle = physics.addVehicle({ body, wheels }); // roues : position, rayon, objet 3D à animer
+vehicle.drive({ throttle: 1, steer: 0.2, handbrake: false }); // dans `update`
+```
+
+### Clip et pilote automatique
+
+```ts
+const recorder = context.createClipRecorder({ maxSeconds: 10 });
+if (input.wasPressed('clip')) recorder.toggle(); // le fichier se télécharge à l'arrêt
+
+context.createAutoplay({ // sans effet si l'URL ne contient pas ?auto=1
+  seconds: 5,
+  cues: [{ at: 0, move: { x: 0, y: 1 } }, { at: 3, hold: ['handbrake'] }],
+});
+```
+
+Le clip contient l'image et le son du jeu, sans l'interface. Format WebM, ou MP4 si le navigateur ne sait pas
+écrire de WebM. Il s'arrête aussi quand l'onglet est masqué.
 
 ### Réglages à chaud
 

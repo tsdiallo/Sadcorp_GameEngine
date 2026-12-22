@@ -1,8 +1,8 @@
 import { registerServiceWorker, startEngine } from '@engine';
-import { createSandboxScene } from './scene.ts';
+import { createDemoScene } from './scene.ts';
 
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) throw new Error('Conteneur #app introuvable');
 
 registerServiceWorker();
-void startEngine(container, createSandboxScene);
+void startEngine(container, createDemoScene);
