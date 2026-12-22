@@ -2,9 +2,10 @@
 export const WEBGPU_ARGS = [
   '--enable-unsafe-webgpu',
   '--use-webgpu-adapter=swiftshader',
-  // Sous Linux sans GPU, Chromium perd le device au premier affichage si Vulkan n'est pas actif partout.
+  // Sous Linux sans GPU, Chromium perd le device au premier affichage si SwiftShader ne sert pas partout :
+  // avec `--use-angle=vulkan`, le processus GPU du Chromium de Playwright s'arrête.
   ...(process.platform === 'linux'
-    ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--use-vulkan=swiftshader']
+    ? ['--enable-features=Vulkan', '--use-angle=swiftshader', '--use-vulkan=swiftshader']
     : []),
 ];
 

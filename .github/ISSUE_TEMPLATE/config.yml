@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security / Sécurité
+    url: https://github.com/tsdiallo/Sadcorp_GameEngine/security/advisories/new
+    about: Report a vulnerability in private. / Signaler une faille en privé.

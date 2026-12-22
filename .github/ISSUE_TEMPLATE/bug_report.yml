@@ -1,0 +1,54 @@
+name: Bug report / Signaler un bug
+description: Something is broken. / Quelque chose ne marche pas.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: English or French, whichever you prefer. / En anglais ou en français, comme tu préfères.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Que se passe-t-il ?
+      description: And what did you expect instead? A screenshot or a short clip helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Étapes pour reproduire
+      placeholder: |
+        1. npm run dev
+        2. Open /editor.html
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Partie concernée
+      options:
+        - Engine / Moteur
+        - Level editor / Éditeur de niveaux
+        - Asset inspector (Chambre Noire)
+        - Rally demo / Démo de rallye
+        - Build or tooling / Build ou outils
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Browser, OS and GPU / Navigateur, système et GPU
+      placeholder: Chrome 143, Windows 11, RTX 3060
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console output / Console du navigateur
+      render: text
+  - type: textarea
+    id: level
+    attributes:
+      label: Your level.json, if it matters / Ton level.json, si utile
+      render: json

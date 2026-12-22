@@ -81,6 +81,15 @@ const SUN_DISC = 40;
 const SKY_LUMINANCE = 0.75;
 /** Luminance vers laquelle tend le halo du soleil. Au-delà, c'est le rôle de la lumière directe. */
 const HALO_LIMIT = 6;
+/** Hauteur, en radians, où un panorama montre encore des arbres ou des toits. */
+const SKYLINE = (4 * Math.PI) / 180;
+
+/**
+ * Bande d'horizon à garder à sa taille réelle quand on relève le soleil d'un panorama : étirés avec le
+ * ciel, les arbres de la photo deviendraient des flèches. Rien à protéger si le ciel est tassé.
+ */
+export const keptHorizon = (sunHeight: number, photoSunHeight: number): number =>
+  sunHeight > photoSunHeight ? Math.min(SKYLINE, photoSunHeight / 2) : 0;
 
 /**
  * Soleil à ombres en cascade, ciel, reflets et brume, tous issus d'une même source : un panorama HDR
@@ -114,6 +123,8 @@ export class Atmosphere {
   readonly #turn = uniform(0);
   /** Hauteur voulue du soleil, en radians. */
   readonly #sunHeight = uniform(0.2);
+  /** Voir `keptHorizon`. */
+  readonly #kept = uniform(0);
   #settings: AtmosphereSettings;
 
   /** @internal Utiliser `context.createAtmosphere`. */
@@ -209,7 +220,8 @@ export class Atmosphere {
     const height = direction.y.clamp(-1, 1).asin();
     // Hauteurs étirées de l'horizon au soleil, puis du soleil au zénith : son halo suit `sunElevation`.
     const seen = float(hdri.sunElevation);
-    const below = height.div(this.#sunHeight).mul(seen);
+    const stretched = height.sub(this.#kept).div(this.#sunHeight.sub(this.#kept)).mul(seen.sub(this.#kept)).add(this.#kept);
+    const below = height.lessThan(this.#kept).select(height, stretched);
     const above = height.sub(this.#sunHeight).div(float(Math.PI / 2).sub(this.#sunHeight)).mul(float(Math.PI / 2).sub(seen)).add(seen);
     const lifted = height.lessThan(0).select(height, height.lessThan(this.#sunHeight).select(below, above));
     const flat = normalize(vec3(direction.x, 0, direction.z).add(vec3(1e-5, 0, 0)));
@@ -246,7 +258,10 @@ export class Atmosphere {
     this.#visibility.value = settings.visibility;
     this.#hazeHeight.value = settings.hazeHeight;
     this.#sunHeight.value = Math.max(0.01, elevation);
-    if (this.#hdri) this.#turn.value = azimuth - this.#hdri.sunAzimuth;
+    if (this.#hdri) {
+      this.#turn.value = azimuth - this.#hdri.sunAzimuth;
+      this.#kept.value = keptHorizon(this.#sunHeight.value, this.#hdri.sunElevation);
+    }
     this.#scene.environmentIntensity = settings.environmentIntensity;
     if (!redraw) return;
 
