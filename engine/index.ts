@@ -3,6 +3,7 @@
  * Règle vérifiée par `npm run check:boundaries`.
  */
 export { loadAsset } from './assets/load-asset.ts';
+export type { LoadAssetOptions } from './assets/load-asset.ts';
 export type { AssetLod, AssetOptions, GameAsset } from './assets/build-asset.ts';
 export type { Collider, ColliderKind, Point3 } from './assets/collider.ts';
 export { loadHdri } from './assets/load-hdri.ts';
@@ -54,6 +55,8 @@ export type {
   VehicleWheel,
 } from './physics/vehicle.ts';
 export { EMPTY_LEVEL, formatLevel, LEVEL_VERSION, LevelError, parseLevel } from './level/format.ts';
+export type { CapturedLight } from './lighting/capture-light.ts';
+export type { LightmapData } from './lighting/lightmap.ts';
 export type { LevelData, LevelObjectData, LevelPathData, LevelTriggerData, Vec2, Vec3, VegetationZoneData } from './level/format.ts';
 export { lightingSettings, terrainSettings } from './level/level.ts';
 export type { Level, LevelObject, LevelSpawn, TriggerEvent } from './level/level.ts';

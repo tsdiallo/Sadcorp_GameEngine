@@ -45,15 +45,24 @@ export async function startStudioServer(gameRoot) {
 
 /** Ouvre la Chambre Noire et y charge un fichier du disque. */
 export async function openInStudio(page, url, file) {
+  await waitForStudio(page, url);
+  await page.locator('#file').setInputFiles(file);
+  return waitForAsset(page);
+}
+
+export async function waitForStudio(page, url) {
   await page.goto(url);
   await page
-    .waitForFunction(() => window.__STUDIO__ !== undefined, null, { timeout: 30_000 })
+    .waitForFunction(() => window.__STUDIO__ !== undefined, null, { timeout: 60_000 })
     .catch(async () => {
       throw new Error(`Chambre Noire indisponible : ${await page.locator('#stage').innerText()}`);
     });
-  await page.locator('#file').setInputFiles(file);
+}
+
+/** Attend le modèle demandé et retourne sa description. */
+export async function waitForAsset(page) {
   const info = page.locator('#info:is([data-state=ready], [data-state=error])');
-  await info.waitFor({ timeout: 30_000 });
+  await info.waitFor({ timeout: 60_000 });
   const text = await info.innerText();
   assert((await info.getAttribute('data-state')) === 'ready', text);
   return text;

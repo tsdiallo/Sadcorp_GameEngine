@@ -12,3 +12,6 @@ export const WEBGPU_ARGS = [
 export function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
+
+/** Adresse d'un fichier du projet sur le serveur de développement. */
+export const devFileUrl = (path) => `/@fs/${path.replaceAll('\\', '/').replace(/^\//, '').split('/').map((part) => (/^[a-z]:$/i.test(part) ? part : encodeURIComponent(part))).join('/')}`;

@@ -14,6 +14,8 @@ export type Vec3 = readonly [x: number, y: number, z: number];
 export interface LevelObjectData {
   readonly id: string;
   readonly asset: string;
+  /** Lumière précalculée du décor. Absente ou illisible, il garde l'éclairage dynamique. */
+  readonly lightmap?: string;
   readonly tag?: string;
   readonly position: Vec3;
   /** En degrés. */
@@ -102,7 +104,8 @@ function findConflicts({ objects, triggers, vegetation, path }: LevelData): stri
       seen.add(id);
     });
   }
-  objects.forEach(({ mass, collider }, i) => {
+  objects.forEach(({ mass, collider, lightmap }, i) => {
+    if (mass !== undefined && lightmap !== undefined) problems.push(`objects[${i}].lightmap : la lumière précalculée ne convient qu'à un décor fixe, sans mass`);
     if (mass !== undefined && collider === 'none') problems.push(`objects[${i}].mass : un objet mobile a besoin d'un collider`);
   });
   if (path?.closed && path.points.length < 3) problems.push('path.points : un chemin fermé a au moins 3 points');

@@ -6,7 +6,10 @@ import { VIEWS, type ViewId } from './views.ts';
 declare global {
   interface Window {
     /** Pilotage par les scripts (planche-contact, `npm run verify`). */
-    __STUDIO__?: { setLighting(id: LightingId): void; setView(id: ViewId): void };
+    __STUDIO__?: Pick<Stage, 'setReference' | 'describeShot' | 'captureLight' | 'captureLevelLight'> & {
+      setLighting(id: LightingId): void;
+      setView(id: ViewId): void;
+    };
   }
 }
 
@@ -25,7 +28,7 @@ function setInfo(state: 'loading' | 'ready' | 'error', text: string): void {
   info.textContent = text;
 }
 
-function describe(name: string, { dimensions, lods, collider }: GameAsset): string {
+function describe(name: string, { dimensions, lods, collider, lightmap }: GameAsset): string {
   const size = [dimensions.x, dimensions.y, dimensions.z].map((value) => number.format(value)).join(' × ');
   return [
     name,
@@ -33,6 +36,7 @@ function describe(name: string, { dimensions, lods, collider }: GameAsset): stri
     `${number.format(lods[0]?.triangles ?? 0)} triangles`,
     lods.length > 1 ? `${lods.length} niveaux de détail` : 'sans LOD',
     `collider : ${collider.shape === 'box' ? 'boîte' : 'capsule'}`,
+    ...(lightmap ? [`lumière précalculée (${lightmap.light})`] : []),
   ].join(' · ');
 }
 
@@ -87,15 +91,16 @@ function connect(stage: Stage): void {
   }
 
   let lastRequest = 0;
-  async function open(name: string, source: string | Promise<ArrayBuffer>): Promise<void> {
+  async function open(name: string, source: string | Promise<ArrayBuffer>, lightmap?: string): Promise<void> {
     lastRequest += 1;
     const request = lastRequest;
     setInfo('loading', `Chargement de ${name}…`);
     try {
-      const asset = await loadAsset(await source);
+      const asset = await loadAsset(await source, lightmap ? { lightmap } : {});
       // Un fichier plus récent a été ouvert entre-temps.
       if (request !== lastRequest) return asset.dispose();
       stage.show(asset);
+      stage.setFixed(asset.lightmap !== undefined);
       setInfo('ready', describe(name, asset));
     } catch (error) {
       if (request !== lastRequest) return;
@@ -142,11 +147,14 @@ function connect(stage: Stage): void {
     { passive: false },
   );
 
-  window.__STUDIO__ = { setLighting, setView };
+  const { setReference, describeShot, captureLight, captureLevelLight } = stage;
+  window.__STUDIO__ = { setLighting, setView, setReference, describeShot, captureLight, captureLevelLight };
   element('#panel').hidden = false;
 
-  const url = new URLSearchParams(location.search).get('asset');
-  if (url) void open(url.split('/').at(-1) ?? url, url);
+  // ?asset=./assets/decor.glb&lightmap=./assets/decor.lightmap.json
+  const query = new URLSearchParams(location.search);
+  const url = query.get('asset');
+  if (url) void open(url.split('/').at(-1) ?? url, url, query.get('lightmap') ?? undefined);
 }
 
 let stage: Stage | undefined;

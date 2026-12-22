@@ -29,13 +29,17 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:tools": "node scripts/python.mjs test_tools.py",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "check-asset": "node scripts/check-asset.mjs",
     "contact-sheet": "node scripts/contact-sheet.mjs",
-    "make-demo-asset": "node scripts/make-demo-asset.mjs && node scripts/make-demo-car.mjs",
+    "make-demo-asset": "node scripts/make-demo-asset.mjs && node scripts/make-demo-car.mjs && node scripts/make-demo-shelter.mjs",
     "autoplay": "npm run build && node scripts/autoplay.mjs",
+    "export-light": "node scripts/export-light.mjs",
+    "bake": "node scripts/python.mjs bake_cycles.py",
+    "visual-diff": "node scripts/visual-diff.mjs",
     "verify": "npm run check:boundaries && npm run test && npm run build && node scripts/verify.mjs"
   },
   "dependencies": {

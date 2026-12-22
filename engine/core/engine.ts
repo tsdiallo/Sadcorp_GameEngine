@@ -1,4 +1,5 @@
 import type { LevelData } from '../level/format.ts';
+import type { CapturedLight } from '../lighting/capture-light.ts';
 import type { Level } from '../level/level.ts';
 import { loadLevel, type LoadLevelOptions } from '../level/load-level.ts';
 import { Terrain, type TerrainOptions } from '../world/terrain/terrain.ts';
@@ -61,6 +62,8 @@ export interface GameContext {
    * choisir la gravité. Avec `npm run dev`, chaque enregistrement du fichier s'applique en direct.
    */
   loadLevel(source: string | LevelData, options?: LoadLevelOptions): Promise<Level>;
+  /** Soleil et ciel de la scène, pour précalculer la lumière d'un décor. Réservé aux outils. */
+  captureLight(): Promise<CapturedLight>;
   /** Enregistrement vidéo du rendu, avec indicateur « REC ». */
   createClipRecorder(options?: ClipRecorderOptions): ClipRecorder;
   /**
@@ -284,6 +287,10 @@ async function run(
     createAtmosphere(settings = {}, hdri) {
       once(atmosphere, 'createAtmosphere');
       return (atmosphere = new Atmosphere(renderer, scene, quality, settings, hdri ?? null));
+    },
+    async captureLight() {
+      const { captureLight } = await import('../lighting/capture-light.ts');
+      return captureLight(renderer, scene);
     },
     createPostProcess(settings = {}) {
       once(postProcess, 'createPostProcess');

@@ -36,6 +36,9 @@ export function vegetationSettings(level: LevelData): VegetationSettings {
   };
 }
 
+/** Un même modèle peut servir avec et sans lumière précalculée. */
+const assetKey = ({ asset, lightmap = '' }: LevelObjectData) => `${asset}|${lightmap}`;
+
 const toQuaternion = ([x, y, z]: Vec3) => new Quaternion().setFromEuler(new Euler(x * RADIANS, y * RADIANS, z * RADIANS));
 
 function scaleCollider(collider: Collider, [x, y, z]: Vec3): Collider {
@@ -85,7 +88,7 @@ export interface LevelParts {
   readonly vegetation: Vegetation;
   readonly atmosphere: Atmosphere;
   readonly path: Path | null;
-  readonly loadAsset: (url: string) => Promise<GameAsset>;
+  readonly loadAsset: (url: string, lightmap?: string) => Promise<GameAsset>;
 }
 
 /** Niveau chargé dans une scène. Tout vient de `data` : le modifier passe par `apply`. */
@@ -97,7 +100,7 @@ export class Level {
   /** Chemin du niveau, pour y poser un décor ou suivre une course. */
   readonly path: Path | null;
   readonly #scene: Scene;
-  readonly #loadAsset: (url: string) => Promise<GameAsset>;
+  readonly #loadAsset: (url: string, lightmap?: string) => Promise<GameAsset>;
   readonly #assets = new Map<string, GameAsset>();
   readonly #tracked = new Map<PhysicsBody, Set<string>>();
   readonly #triggerListeners = new Set<(event: TriggerEvent) => void>();
@@ -218,13 +221,14 @@ export class Level {
   }
 
   async #loadAssets({ objects }: LevelData): Promise<void> {
-    const missing = new Set(objects.map(({ asset }) => asset).filter((url) => !this.#assets.has(url)));
+    const missing = new Map<string, LevelObjectData>();
+    for (const entry of objects) if (!this.#assets.has(assetKey(entry))) missing.set(assetKey(entry), entry);
     await Promise.all(
-      [...missing].map(async (url) => {
-        const asset = await this.#loadAsset(url);
+      [...missing].map(async ([key, { asset: url, lightmap }]) => {
+        const asset = await this.#loadAsset(url, lightmap);
         // Un autre appel a pu charger le même fichier entre-temps, ou le jeu s'arrêter.
-        if (this.#disposed || this.#assets.has(url)) asset.dispose();
-        else this.#assets.set(url, asset);
+        if (this.#disposed || this.#assets.has(key)) asset.dispose();
+        else this.#assets.set(key, asset);
       }),
     );
   }
@@ -237,7 +241,7 @@ export class Level {
     this.#objects = next.objects.map((data) => {
       const { id, tag } = data;
       const old = former.get(id);
-      const build = (entry: LevelObjectData) => [entry.asset, entry.collider, entry.mass, old?.body ? entry.scale : null];
+      const build = (entry: LevelObjectData) => [entry.asset, entry.lightmap, entry.collider, entry.mass, old?.body ? entry.scale : null];
       if (!old || !isSame(build(old.data), build(data))) return this.#add(data);
       former.delete(id);
       if (relief || !isSame(old.data, data)) this.#settle(old.object, old.body, data);
@@ -251,8 +255,12 @@ export class Level {
   }
 
   #add(data: LevelObjectData): LevelObject {
-    const { id, tag, asset: url, collider: kind = 'auto', mass, scale = [1, 1, 1] } = data;
-    const asset = this.#assets.get(url)!;
+    const { id, tag, collider: kind = 'auto', mass, scale = [1, 1, 1] } = data;
+    const asset = this.#assets.get(assetKey(data))!;
+    const turned = data.rotation ?? [0, 0, 0];
+    if (asset.lightmap && (turned[0] !== 0 || turned[2] !== 0 || (turned[1] - asset.lightmap.heading) % 360 !== 0)) {
+      console.warn(`« ${id} » est tourné de ${turned[1]}°, mais sa lumière est précalculée pour ${asset.lightmap.heading}° : refaire le bake avec --heading.`);
+    }
     const object = instantiate(asset);
     object.name = id;
     this.#settle(object, null, data);

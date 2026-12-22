@@ -2,6 +2,7 @@ import { Box3, Group, LOD, Vector3 } from 'three';
 import type { AnimationClip, Material, Mesh, Object3D, SkinnedMesh, Texture } from 'three';
 import { createCollider, type Collider, type ColliderKind, type Point3 } from './collider.ts';
 import { AssetError } from './glb.ts';
+import type { LightmapData } from '../lighting/lightmap.ts';
 
 export interface AssetOptions {
   /** Hauteur voulue en mètres. Sans elle, l'échelle du fichier est conservée (glTF : 1 unité = 1 m). */
@@ -25,6 +26,8 @@ export interface GameAsset {
   /** Du plus détaillé au plus simple ; un seul élément si le fichier n'a pas de LOD. */
   readonly lods: readonly AssetLod[];
   readonly animations: readonly AnimationClip[];
+  /** Présent quand l'objet affiche une lumière précalculée. */
+  readonly lightmap?: LightmapData;
   /** Libère géométries, matériaux et textures. L'asset n'est plus utilisable ensuite. */
   dispose(): void;
 }

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "model": "shelter.baked.glb",
+  "map": "shelter.lightmap.webp",
+  "channel": 1,
+  "range": 0.78083,
+  "light": "golden",
+  "heading": 0
+}
