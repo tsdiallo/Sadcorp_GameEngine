@@ -122,7 +122,8 @@ void startEngine(app, async (context) => {
 - **Son.** `feel.audio` se débloque au premier geste ; un son demandé avant est ignoré. `tone()`
   synthétise un son de prototype, `load()` et `play()` lisent un fichier.
 - **Interface.** Ajouter le HTML du jeu dans `context.overlay`, avec `pointer-events: auto` sur les boutons.
-- **Poids.** Rapier ajoute 4,3 Mo (1,7 Mo compressé), téléchargés seulement si le jeu appelle `createPhysics`.
+- **Poids.** Rapier pèse 4,3 Mo (1,7 Mo compressé), dans un fichier à part. Un jeu sans `createPhysics`
+  démarre sans lui, mais le service worker le télécharge ensuite en arrière-plan pour le mode hors ligne.
 
 ### Réglages à chaud
 

@@ -158,7 +158,7 @@ export class RapierPhysics implements Physics {
   readonly #events: Rapier.EventQueue;
   readonly #bodies = new Map<number, PhysicsBody>();
 
-  /** Rapier (WASM) n'est téléchargé que par les jeux qui l'utilisent. */
+  /** Import dynamique : un jeu sans physique démarre sans attendre Rapier (WASM, 4,3 Mo). */
   static async create(options: PhysicsOptions = {}): Promise<RapierPhysics> {
     const rapier = await import('@dimforge/rapier3d-compat');
     await rapier.init();
