@@ -1,0 +1,38 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Sandbox Demo",
+  "version": "../package.json",
+  "identifier": "com.sadcorp.sandbox-demo",
+  "build": {
+    "frontendDist": "../dist/sandbox-demo",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev:web -- --port 5173 --strictPort",
+    "beforeBuildCommand": "npm run build:web"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Sandbox Demo",
+        "width": 1280,
+        "height": 720,
+        "minWidth": 480,
+        "minHeight": 320,
+        "center": true,
+        "backgroundColor": "#12161f",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "languages": ["French", "English"], "displayLanguageSelector": false }
+    }
+  }
+}

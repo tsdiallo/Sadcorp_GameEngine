@@ -11,7 +11,7 @@
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tsdiallo/Sadcorp_GameEngine?color=ffb454"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-3fb950"></a>
-  <a href="#open-tasks"><img alt="Open tasks: 12" src="https://img.shields.io/badge/open%20tasks-12-8957e5"></a>
+  <a href="#open-tasks"><img alt="Open tasks: 13" src="https://img.shields.io/badge/open%20tasks-13-8957e5"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/tsdiallo/Sadcorp_GameEngine?style=flat&color=ffb454"></a>
@@ -178,8 +178,9 @@ Games only import `@engine`, and the engine never imports a game. `npm run check
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Development server, with live reload of settings and levels |
-| `npm run build` | Type check, then production build in `dist/` |
+| `npm run dev` or `dev:web` | Development server, with live reload of settings and levels |
+| `npm run build` or `build:web` | Type check, then production build in `dist/` |
+| `npm run dev:desktop`, `npm run build:desktop` | The same game as a [Windows app](#windows-app) |
 | `npm run preview` | Serve the build, to try the installed app |
 | `npm test` | Unit tests |
 | `npm run verify` | Everything: isolation, tests, build, then the game and the editor in a real browser (about 10 minutes without a GPU) |
@@ -189,15 +190,26 @@ Games only import `@engine`, and the engine never imports a game. `npm run check
 | `npm run bake -- model.glb` | Bake the light of a fixed model with Blender |
 | `npm run visual-diff` | Compare the WebGPU image with a Cycles reference |
 
+## Windows app
+
+You need [Rust](https://rustup.rs) with the Microsoft C++ Build Tools. [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) is part of Windows 11, and the installer adds it if it is missing.
+
+```sh
+npm run dev:desktop                  # the game in a window; add "-- --editor" for the level editor
+npm run build:desktop                # .exe in src-tauri/target/release/, installer in bundle/nsis/
+npm run build:desktop -- my-game     # another folder of games/
+```
+
 ## Open tasks
 
-**12 tasks are up for grabs:** 5 starter, 4 medium and 3 large. Pick one and [tell us](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), so that nobody does it twice.
+**13 tasks are up for grabs:** 6 starter, 4 medium and 3 large. Pick one and [tell us](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), so that nobody does it twice.
 
 | Task | Where to start | Size |
 | --- | --- | --- |
 | Tell us how the demo runs on your graphics card | `npm run autoplay -- --gpu` | Starter |
 | Try the demo on a real phone or with a real gamepad | [Open an issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) | Starter |
 | Bake a lightmap on Windows with an NVIDIA, AMD or Intel card, and report time and memory | [`tools/README.md`](tools/README.md) | Starter |
+| Run the Windows app and tell us if WebGPU, F11 and clips work | [README](#windows-app) | Starter |
 | Add a terrain or lighting preset | [`engine/level/presets.ts`](engine/level/presets.ts) | Starter |
 | Translate the guide into English | [`docs/guide.md`](docs/guide.md) | Starter |
 | Translate the level editor into English | [`editor/`](editor) | Medium |

@@ -4,3 +4,5 @@ artifacts/
 *.log
 .DS_Store
 __pycache__/
+src-tauri/target/
+src-tauri/gen/
