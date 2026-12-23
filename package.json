@@ -57,7 +57,7 @@
     "@types/three": "^0.188.0",
     "ajv": "^8.20.0",
     "gltf-validator": "^2.0.0-dev.3.10",
-    "playwright": "^1.63.0",
+    "playwright": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
