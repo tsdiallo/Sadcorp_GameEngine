@@ -1031,7 +1031,9 @@ try {
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter level.json' }).click()]);
     const exported = readFileSync(await download.path(), 'utf8');
     await page.locator('#status', { hasText: 'copié dans le presse-papiers' }).waitFor({ timeout: patient(5000) });
-    assert((await page.evaluate(() => navigator.clipboard.readText())) === exported, 'Le presse-papiers diffère du fichier');
+    // Le presse-papiers de Windows rend les fins de ligne en CRLF.
+    const clipboard = (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n');
+    assert(clipboard === exported, 'Le presse-papiers diffère du fichier');
     assert(download.suggestedFilename() === 'level.json', `Fichier nommé ${download.suggestedFilename()}`);
     const schema = JSON.parse(readFileSync(join(ROOT, 'engine', 'level', 'level.schema.json'), 'utf8'));
     const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
