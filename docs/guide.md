@@ -328,6 +328,17 @@ immobile et la caméra tourne autour : choisis l'éclairage utilisé pour le bak
 
 `applySurfaces` remplace les matériaux, lightmap comprise : ne pas l'appliquer à un décor précalculé.
 
+## Application Windows
+
+`npm run build:desktop` met le build Web dans une fenêtre WebView2 : même code, mêmes fichiers. Prérequis dans le
+[README](../README.fr.md#application-windows).
+
+- **Nom et version** : `name` du `manifest.webmanifest` du jeu et `version` de `package.json`. L'identifiant est `com.sadcorp.<jeu>`.
+- **F11** : plein écran. Le jeu n'a rien à faire.
+- **Clips (`C`) et `level.json`** : enregistrés dans le dossier Téléchargements de Windows, comme dans un navigateur.
+- **Sans WebGPU** : un message demande de mettre à jour WebView2 ou les pilotes de la carte graphique.
+- **Non signée** : Windows affiche un avertissement SmartScreen à la première ouverture d'un fichier téléchargé.
+
 ## Comportements à connaître
 
 - **Pas fixe.** La simulation avance à 60 Hz quel que soit le framerate. Une image compte pour

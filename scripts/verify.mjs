@@ -24,7 +24,8 @@ const GAME = process.env.GAME ?? 'sandbox-demo';
 const IS_DEMO = GAME === 'sandbox-demo';
 const OUT = join(ROOT, 'artifacts', 'verify');
 const DEMO_ASSET = join(ROOT, 'games', 'sandbox-demo', 'public', 'assets', 'crate.glb');
-const STEP_MS = 1000 / 60;
+/** Durée d'image au-delà de laquelle le moteur ralentit au lieu de sauter (FixedLoop). */
+const MAX_FRAME_MS = 100;
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = AUTOPLAY_SCREENS.mobile;
 /** Sans GPU, seule une petite image tient les 100 ms par image au-delà desquels le moteur ralentit le temps. */
@@ -88,41 +89,43 @@ async function openGame(page, url, query = '') {
     });
 }
 
-/** Mesure la cadence sur l'horloge du navigateur et contrôle qu'aucun temps ne disparaît. */
-async function measureSimulation(page, { durationMs = 3000, allowSlow = false } = {}) {
+/**
+ * Mesure la cadence sur l'horloge du navigateur et contrôle qu'aucun temps ne disparaît.
+ *
+ * Le moteur abandonne volontairement ce qui dépasse MAX_FRAME_MS dans une image. Sans GPU, le rendu tourne juste
+ * à cette limite : on compare donc le temps abandonné à la durée réelle de chaque image, pas à un seuil.
+ */
+async function measureSimulation(page, durationMs = 3000) {
   const sample = await page.evaluate(
-    (duration) =>
+    ([duration, maxFrameMs]) =>
       new Promise((done) => {
-        const read = (now) => ({ now, ...window.__ENGINE__.stats });
+        const excess = [];
         let start;
-        let frames = 0;
+        let last;
         const tick = (now) => {
-          start ??= read(now);
-          if (now - start.now < duration) {
-            frames += 1;
-            requestAnimationFrame(tick);
-            return;
-          }
-          const end = read(now);
-          done({
-            elapsed: end.now - start.now,
-            steps: end.steps - start.steps,
-            dropped: end.droppedMs - start.droppedMs,
-            frames,
-          });
+          const { steps, droppedMs } = window.__ENGINE__.stats;
+          if (last !== undefined) excess.push(Math.max(0, now - last - maxFrameMs));
+          last = now;
+          // La première image ne sert qu'à connaître la durée de la suivante.
+          if (excess.length === 1) start = { now, steps, droppedMs };
+          if (!start || now - start.now < duration) return requestAnimationFrame(tick);
+          done({ elapsed: now - start.now, steps: steps - start.steps, dropped: droppedMs - start.droppedMs, excess });
         };
         requestAnimationFrame(tick);
       }),
-    durationMs,
+    [durationMs, MAX_FRAME_MS],
   );
-  const hz = (sample.steps * 1000) / (sample.elapsed - sample.dropped);
-  const fps = (sample.frames * 1000) / sample.elapsed;
+  const { elapsed, steps, dropped, excess } = sample;
+  const hz = (steps * 1000) / (elapsed - dropped);
+  const fps = ((excess.length - 1) * 1000) / elapsed;
   assert(Math.abs(hz - 60) <= 2, `Simulation à ${hz.toFixed(1)} Hz au lieu de 60`);
+  // Le jeu lit l'image avant ou après cette mesure : la période peut être décalée d'une image.
+  const sum = (values) => values.reduce((total, value) => total + value, 0);
+  const expected = [excess.slice(1), excess.slice(0, -1)].map(sum);
   assert(
-    allowSlow || sample.dropped < sample.elapsed * 0.1,
-    `${sample.dropped.toFixed(0)} ms perdues par le clamp : machine trop lente pour conclure`,
+    expected.some((value) => Math.abs(value - dropped) < 1),
+    `${dropped.toFixed(0)} ms abandonnées par le moteur, ${expected.map((value) => value.toFixed(0)).join(' ou ')} attendues`,
   );
-  assert(allowSlow || sample.steps * STEP_MS > sample.elapsed * 0.85, 'Simulation en retard sur le temps réel');
   return `simulation à ${hz.toFixed(1)} Hz pour un rendu à ${fps.toFixed(0)} FPS`;
 }
 
@@ -345,7 +348,7 @@ try {
       },
       async (page) => {
         await openGame(page, url);
-        return [await measureSimulation(page, { allowSlow: true })];
+        return [await measureSimulation(page)];
       },
     );
 

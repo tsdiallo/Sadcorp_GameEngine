@@ -1,4 +1,5 @@
 import type { WebGpuFailure } from '../gpu/detect.ts';
+import { isDesktopApp } from '../platform.ts';
 import { applyStyles, FONT } from './styles.ts';
 
 export interface Notice {
@@ -12,6 +13,7 @@ const UPDATE_HINT =
   'Utilise une version récente de Chrome ou Edge (PC, Android), ou Safari 26 et plus (Mac, iPhone, iPad).';
 const ACCELERATION_HINT =
   "Vérifie que l'accélération matérielle est activée dans les réglages du navigateur.";
+const WEBVIEW_HINT = 'Mets à jour Microsoft Edge WebView2 : il fournit WebGPU à cette application.';
 const DRIVER_HINT = 'Mets à jour le système et les pilotes de la carte graphique.';
 
 export function webGpuNotice(reason: WebGpuFailure, detail?: string): Notice {
@@ -25,14 +27,14 @@ export function webGpuNotice(reason: WebGpuFailure, detail?: string): Notice {
   if (reason === 'no-api') {
     return {
       title: 'WebGPU indisponible',
-      message: "Ce navigateur ne prend pas en charge WebGPU, la technologie d'affichage 3D de ce jeu.",
-      hints: [UPDATE_HINT],
+      message: `${isDesktopApp() ? 'Cette version de WebView2' : 'Ce navigateur'} ne prend pas en charge WebGPU, la technologie d'affichage 3D de ce jeu.`,
+      hints: isDesktopApp() ? [WEBVIEW_HINT, DRIVER_HINT] : [UPDATE_HINT],
     };
   }
   return {
     title: 'WebGPU indisponible',
-    message: "Le navigateur connaît WebGPU, mais n'a pas pu accéder à une carte graphique compatible.",
-    hints: [ACCELERATION_HINT, DRIVER_HINT, UPDATE_HINT],
+    message: `${isDesktopApp() ? "L'application" : 'Le navigateur'} connaît WebGPU, mais n'a pas pu accéder à une carte graphique compatible.`,
+    hints: isDesktopApp() ? [DRIVER_HINT, WEBVIEW_HINT] : [ACCELERATION_HINT, DRIVER_HINT, UPDATE_HINT],
     detail,
   };
 }

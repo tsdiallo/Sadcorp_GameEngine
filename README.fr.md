@@ -11,7 +11,7 @@
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tsdiallo/Sadcorp_GameEngine?color=ffb454"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-3fb950"></a>
-  <a href="#tâches-ouvertes"><img alt="Tâches ouvertes: 12" src="https://img.shields.io/badge/t%C3%A2ches%20ouvertes-12-8957e5"></a>
+  <a href="#tâches-ouvertes"><img alt="Tâches ouvertes: 13" src="https://img.shields.io/badge/t%C3%A2ches%20ouvertes-13-8957e5"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/tsdiallo/Sadcorp_GameEngine?style=flat&color=ffb454"></a>
@@ -178,8 +178,9 @@ Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run c
 
 | Commande | Rôle |
 | --- | --- |
-| `npm run dev` | Serveur de développement, avec réglages et niveaux rechargés à chaud |
-| `npm run build` | Contrôle des types, puis build de production dans `dist/` |
+| `npm run dev` ou `dev:web` | Serveur de développement, avec réglages et niveaux rechargés à chaud |
+| `npm run build` ou `build:web` | Contrôle des types, puis build de production dans `dist/` |
+| `npm run dev:desktop`, `npm run build:desktop` | Le même jeu en [application Windows](#application-windows) |
 | `npm run preview` | Sert le build, pour essayer l'application installée |
 | `npm test` | Tests unitaires |
 | `npm run verify` | Tout : isolation, tests, build, puis le jeu et l'éditeur dans un vrai navigateur (environ 10 minutes sans GPU) |
@@ -189,15 +190,26 @@ Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run c
 | `npm run bake -- modele.glb` | Précalcule avec Blender la lumière d'un décor fixe |
 | `npm run visual-diff` | Compare l'image WebGPU à une référence Cycles |
 
+## Application Windows
+
+Il te faut [Rust](https://rustup.rs) avec les Microsoft C++ Build Tools. [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) est fourni avec Windows 11, et l'installeur l'ajoute s'il manque.
+
+```sh
+npm run dev:desktop                  # le jeu dans une fenêtre ; ajoute « -- --editor » pour l'éditeur
+npm run build:desktop                # .exe dans src-tauri/target/release/, installeur dans bundle/nsis/
+npm run build:desktop -- mon-jeu     # un autre dossier de games/
+```
+
 ## Tâches ouvertes
 
-**12 tâches sont à prendre :** 5 faciles, 4 moyennes et 3 grandes. Choisis-en une et [préviens-nous](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), pour que personne ne la fasse en double.
+**13 tâches sont à prendre :** 6 faciles, 4 moyennes et 3 grandes. Choisis-en une et [préviens-nous](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), pour que personne ne la fasse en double.
 
 | Tâche | Par où commencer | Taille |
 | --- | --- | --- |
 | Dire comment la démo tourne sur ta carte graphique | `npm run autoplay -- --gpu` | Facile |
 | Essayer la démo sur un vrai téléphone ou avec une vraie manette | [Ouvre une issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) | Facile |
 | Précalculer une lightmap sous Windows avec une carte NVIDIA, AMD ou Intel, et donner durée et mémoire | [`tools/README.md`](tools/README.md) | Facile |
+| Lancer l'application Windows et dire si WebGPU, F11 et les clips marchent | [README](#application-windows) | Facile |
 | Ajouter un préréglage de terrain ou de lumière | [`engine/level/presets.ts`](engine/level/presets.ts) | Facile |
 | Traduire le guide en anglais | [`docs/guide.md`](docs/guide.md) | Facile |
 | Traduire l'éditeur de niveaux en anglais | [`editor/`](editor) | Moyenne |

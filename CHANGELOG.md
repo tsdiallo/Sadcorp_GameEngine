@@ -6,6 +6,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No ver
 
 ### Added
 
+- Windows app built with Tauri around the same web build (`npm run build:desktop`), with F11 fullscreen
 - Optional light baking with Blender/Cycles (`npm run bake`), a `lightmap` field in `level.json`, and `npm run visual-diff` to measure the distance to a Cycles reference
 - Versioned `level.json` format, loaded with one call, and a visual editor at `/editor.html` ([#6](https://github.com/tsdiallo/Sadcorp_GameEngine/pull/6))
 - Seeded terrain, instanced vegetation, and a new rendering pipeline: HDRI lighting, cascaded shadows, ambient occlusion, reflections, temporal antialiasing, motion blur ([#5](https://github.com/tsdiallo/Sadcorp_GameEngine/pull/5))
