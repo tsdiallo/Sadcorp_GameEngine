@@ -185,7 +185,52 @@
       input[type='number']::-webkit-inner-spin-button {
         display: none;
       }
+      .gallery-filters {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .gallery-filters input {
+        grid-column: 1 / 3;
+      }
+      .gallery-filters :is(input, select) {
+        min-width: 0;
+        padding: 5px 8px;
+        background: var(--field);
+      }
+      .gallery-count {
+        margin: 6px 0;
+        color: var(--muted);
+      }
+      .gallery-list {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        max-height: 300px;
+        overflow: auto;
+      }
+      .gallery-list button {
+        display: grid;
+        align-content: start;
+        gap: 4px;
+        padding: 6px;
+        border-color: transparent;
+        background: var(--field);
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      .gallery-list button[hidden] {
+        display: none;
+      }
+      .gallery-picture {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1;
+        border-radius: 4px;
+        background: #2a3140;
+      }
       .add {
+        margin-top: 10px;
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
@@ -260,7 +305,8 @@
     <aside id="panel" aria-label="Réglages du niveau">
       <section>
         <h2>Ajouter au centre de la vue</h2>
-        <div class="add" id="assets"></div>
+        <div id="assets"></div>
+        <div class="add" id="zones"></div>
       </section>
       <section>
         <h2>Contenu</h2>

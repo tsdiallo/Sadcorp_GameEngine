@@ -147,6 +147,8 @@ Place your models with the mouse, pick a terrain and a light, then press **Teste
 
 `npm run bake -- model.glb` computes the soft light of a fixed model with Blender, and `npm run visual-diff` measures how close WebGPU gets to Cycles. Players never need Blender. [How to use it](tools/README.md) (in French).
 
+`npm run import-library` turns a folder of CC0 `.blend` files into light `.glb` models. They show up with a thumbnail, search and filters in the level editor and the asset inspector.
+
 ## How it fits together
 
 ```mermaid
@@ -188,6 +190,7 @@ Games only import `@engine`, and the engine never imports a game. `npm run check
 | `npm run contact-sheet -- model.glb` | Six views of a model in one PNG |
 | `npm run autoplay -- --gpu` | Measure the frame rate on your GPU |
 | `npm run bake -- model.glb` | Bake the light of a fixed model with Blender |
+| `npm run import-library -- --input folder` | Turn a CC0 `.blend` library into game-ready models, listed in the editor |
 | `npm run visual-diff` | Compare the WebGPU image with a Cycles reference |
 
 ## Windows app

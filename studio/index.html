@@ -106,7 +106,58 @@
         opacity: 0;
         pointer-events: none;
       }
-      button:focus-visible,
+      #library {
+        flex: 1 1 100%;
+        min-width: 0;
+      }
+      #library summary {
+        width: fit-content;
+        cursor: pointer;
+      }
+      .gallery-filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .gallery-filters :is(input, select) {
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+      }
+      .gallery-count {
+        margin: 6px 0;
+        color: var(--muted);
+      }
+      .gallery-list {
+        display: flex;
+        gap: 6px;
+        padding-bottom: 4px;
+        overflow-x: auto;
+      }
+      .gallery-list button {
+        display: grid;
+        flex: 0 0 104px;
+        align-content: start;
+        gap: 4px;
+        padding: 6px;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      .gallery-list button[hidden] {
+        display: none;
+      }
+      .gallery-picture {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1;
+        border-radius: 4px;
+        background: #2a3140;
+      }
+      :is(button, summary, select, input):focus-visible,
       .file:focus-within {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
@@ -121,6 +172,9 @@
     <main id="stage"></main>
     <section id="panel" aria-label="Réglages de la Chambre Noire" hidden>
       <p id="info" role="status" data-state="empty">Dépose un fichier .glb ici, ou ouvre-le.</p>
+      <details id="library">
+        <summary>Bibliothèque</summary>
+      </details>
       <label class="file">Ouvrir un .glb<input id="file" type="file" accept=".glb" /></label>
       <fieldset id="lightings"><legend>Éclairage</legend></fieldset>
       <fieldset id="views"><legend>Vue</legend></fieldset>

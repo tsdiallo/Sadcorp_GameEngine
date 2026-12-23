@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "assets": [
+    {"id": "scrapyard/barrel-lamp", "name": "Barrel Lamp", "library": "scrapyard", "license": "CC0-1.0", "category": "Scrapyard", "tags": ["Assembled", "light"], "glb": "./assets/library/scrapyard/barrel-lamp.glb", "thumbnail": "./assets/library/scrapyard/barrel-lamp.png", "triangles": 2172, "bytes": 291000, "bbox": {"min": {"x": -0.29, "y": 0, "z": -0.29}, "max": {"x": 0.29, "y": 1.16, "z": 0.29}}},
+    {"id": "scrapyard/curved-pipe", "name": "Curved Pipe", "library": "scrapyard", "license": "CC0-1.0", "category": "Industrial", "tags": ["metal", "pipe"], "glb": "./assets/library/scrapyard/curved-pipe.glb", "thumbnail": "./assets/library/scrapyard/curved-pipe.png", "triangles": 1024, "bytes": 53256, "bbox": {"min": {"x": -0.9448, "y": 0, "z": -0.12}, "max": {"x": 0.9448, "y": 1.7139, "z": 0.12}}},
+    {"id": "scrapyard/printed-case", "name": "Printed Case", "library": "scrapyard", "license": "CC0-1.0", "category": "Industrial", "tags": ["case"], "glb": "./assets/library/scrapyard/printed-case.glb", "thumbnail": "./assets/library/scrapyard/printed-case.png", "triangles": 12, "bytes": 6392, "bbox": {"min": {"x": -0.45, "y": 0, "z": -0.3}, "max": {"x": 0.45, "y": 0.6, "z": 0.3}}},
+    {"id": "scrapyard/rusty-barrel", "name": "Rusty Barrel", "library": "scrapyard", "license": "CC0-1.0", "category": "Scrapyard", "tags": ["metal", "barrel"], "glb": "./assets/library/scrapyard/rusty-barrel.glb", "thumbnail": "./assets/library/scrapyard/rusty-barrel.png", "triangles": 252, "bytes": 34884, "bbox": {"min": {"x": -0.29, "y": 0, "z": -0.29}, "max": {"x": 0.29, "y": 0.88, "z": 0.29}}}
+  ]
+}

@@ -43,6 +43,7 @@
     "autoplay": "npm run build && node scripts/autoplay.mjs",
     "export-light": "node scripts/export-light.mjs",
     "bake": "node scripts/python.mjs bake_cycles.py",
+    "import-library": "node scripts/python.mjs import_blender_library.py",
     "visual-diff": "node scripts/visual-diff.mjs",
     "verify": "npm run check:boundaries && npm run test && npm run build && node scripts/verify.mjs"
   },

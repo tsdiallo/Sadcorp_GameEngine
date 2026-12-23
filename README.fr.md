@@ -147,6 +147,8 @@ Place tes modèles à la souris, choisis un relief et une lumière, puis clique 
 
 `npm run bake -- modele.glb` calcule avec Blender la lumière douce d'un décor fixe, et `npm run visual-diff` mesure ce qui sépare WebGPU de Cycles. Tes joueurs n'ont jamais besoin de Blender. [Mode d'emploi](tools/README.md).
 
+`npm run import-library` convertit un dossier de `.blend` CC0 en modèles `.glb` légers. Ils apparaissent avec vignette, recherche et filtres dans l'éditeur de niveaux et la Chambre Noire.
+
 ## Comment tout s'assemble
 
 ```mermaid
@@ -188,6 +190,7 @@ Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run c
 | `npm run contact-sheet -- modele.glb` | Six vues d'un modèle dans un PNG |
 | `npm run autoplay -- --gpu` | Mesure les images par seconde sur ton GPU |
 | `npm run bake -- modele.glb` | Précalcule avec Blender la lumière d'un décor fixe |
+| `npm run import-library -- --input dossier` | Convertit une bibliothèque `.blend` CC0 en modèles prêts pour le jeu, listés dans l'éditeur |
 | `npm run visual-diff` | Compare l'image WebGPU à une référence Cycles |
 
 ## Application Windows

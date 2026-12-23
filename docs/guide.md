@@ -81,7 +81,8 @@ pour en choisir la gravité, appeler `createPhysics` avant.
 | Annuler, rétablir | Ctrl + Z, Ctrl + Maj + Z |
 | Dupliquer, supprimer | Ctrl + D, Suppr |
 
-- **Ajouter.** Chaque `.glb` du dossier `public/` a son bouton. L'objet se pose au centre de la vue et suit le relief quand on le glisse.
+- **Ajouter.** La palette montre le catalogue commun (`assets/catalog.json`) et les `.glb` du dossier `public/`, avec recherche,
+  catégorie et tag. Un clic pose le modèle : il se place au centre de la vue et suit le relief quand on le glisse.
 - **Tester le niveau.** Le vrai jeu s'ouvre dans la page avec le niveau en cours. Échap ou « Revenir à l'éditeur » l'arrête.
 - **Exporter.** `level.json` est téléchargé et copié. Le placer dans `games/<jeu>/public/` ; l'éditeur n'écrit jamais dans le projet.
 - **Préréglages.** En choisir un efface les réglages propres au niveau qu'il remplace ; la graine et le ciel restent.
@@ -315,7 +316,8 @@ Les dimensions sont mesurées par le code du moteur, donc identiques à celles e
 ### Chambre Noire
 
 `npm run dev`, puis ouvrir `/studio.html` et déposer un `.glb`. Glisser pour tourner, molette pour
-zoomer. `/studio.html?asset=assets/crate.glb` ouvre directement un asset du jeu.
+zoomer. `/studio.html?asset=assets/crate.glb` ouvre directement un asset du jeu. « Bibliothèque » liste
+tous les modèles disponibles ; [importer une bibliothèque Blender](../tools/README.md#importer-une-bibliothèque-de-modèles) la remplit.
 
 `npm run contact-sheet -- mon-asset.glb --light golden` écrit une planche dans
 `artifacts/contact-sheets/`. Éclairages : `neutral` (par défaut), `golden`, `noon`.

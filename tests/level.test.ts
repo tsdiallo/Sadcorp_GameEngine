@@ -4,7 +4,7 @@ import { Group, Mesh, MeshStandardMaterial, BoxGeometry, Scene } from 'three/web
 import { afterEach, describe, expect, it } from 'vitest';
 import { LevelHistory } from '../editor/history.ts';
 import {
-  addObject, addTrigger, addZone, duplicateItem, freeId, listItems, movePlacement, placementOf, removeItem, updateObject,
+  addObject, addTrigger, addZone, besideSpawn, duplicateItem, freeId, listItems, movePlacement, placementOf, removeItem, updateObject,
 } from '../editor/items.ts';
 import type { GameAsset } from '../engine/assets/build-asset.ts';
 import { createCollider } from '../engine/assets/collider.ts';
@@ -208,6 +208,13 @@ describe('niveau chargé', () => {
     expect(level.objects.map(({ body }) => body)).toEqual(before);
     expect(level.objects[1]!.object.position.y).toBeCloseTo(level.terrain.height(10, 5) + 2, 6);
     expect(level.terrain.version).toBe(version);
+  });
+
+  it('ne pose pas un objet sur le départ', () => {
+    const level = { ...demo, spawn: { position: [46, 0, -30] as const, heading: 90 } };
+    expect(besideSpawn(level, 60, -30)).toEqual({ x: 60, z: -30 });
+    const { x, z } = besideSpawn(level, 46, -30);
+    expect([x, z].map((value) => Math.round(value))).toEqual([46, -35]);
   });
 
   it('ajoute, enlève et retaille les objets avec leur corps physique', async () => {

@@ -1,4 +1,4 @@
-import { AssetError, loadAsset, startEngine, THREE, type GameAsset } from '@engine';
+import { AssetError, createAssetGallery, loadAsset, readCatalog, startEngine, THREE, type GameAsset } from '@engine';
 import { LIGHTINGS, type LightingId } from './lighting.ts';
 import { createStage, type Stage } from './stage.ts';
 import { VIEWS, type ViewId } from './views.ts';
@@ -109,6 +109,13 @@ function connect(stage: Stage): void {
       setInfo('error', `${name} : ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+
+  void readCatalog()
+    .then((catalog) => {
+      element('#library summary').textContent = `Bibliothèque (${catalog.length})`;
+      createAssetGallery(element('#library'), catalog, ({ name, glb }) => void open(name, glb));
+    })
+    .catch((error: unknown) => setInfo('error', (error as Error).message));
 
   const input = element<HTMLInputElement>('#file');
   input.addEventListener('change', () => {

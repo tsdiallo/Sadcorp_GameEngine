@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "assets": [
+    {"id": "demo/crate", "name": "Caisse", "library": "demo", "license": "MIT", "category": "Démo", "tags": ["bois", "caisse"], "glb": "./assets/crate.glb", "thumbnail": "./assets/thumbnails/crate.png", "triangles": 8100, "bytes": 256008, "bbox": {"min": {"x": -0.5, "y": 0, "z": -0.5}, "max": {"x": 0.5, "y": 1, "z": 0.5}}},
+    {"id": "demo/rally-car", "name": "Voiture de rallye", "library": "demo", "license": "MIT", "category": "Démo", "tags": ["véhicule"], "glb": "./assets/rally-car.glb", "thumbnail": "./assets/thumbnails/rally-car.png", "triangles": 49426, "bytes": 1574644, "bbox": {"min": {"x": -0.965, "y": -0.0002, "z": -2.16}, "max": {"x": 0.965, "y": 1.8308, "z": 2.09}}}
+  ]
+}
