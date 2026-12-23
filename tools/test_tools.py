@@ -101,7 +101,10 @@ class BakeGuards(unittest.TestCase):
         self.refuse("échantillons refusés", "--samples", 65)
         self.refuse("échantillons refusés", "--samples", 0)
         self.refuse("Lumière inconnue", "--light", "nuit")
-        self.plan("--resolution", 2048, "--samples", 256, "--unlock")
+        # Machine simulée : le résultat ne doit pas dépendre de la mémoire libre du PC qui lance les tests.
+        gb = bake_cycles.GB
+        with mock.patch.object(bake_cycles, "memory_status", return_value=(16 * gb, 16 * gb)):
+            self.plan("--resolution", 2048, "--samples", 256, "--unlock")
 
     def test_memory(self):
         self.refuse("Baisse --resolution", "--ram", 0.5, code=blender_process.EXIT_MEMORY)

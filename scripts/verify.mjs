@@ -57,7 +57,14 @@ async function scenario(name, { initScript, ...options }, run) {
       if (message.type() === 'warning') log.push(`  ! avertissement : ${message.text()}`);
     });
     page.on('pageerror', (error) => errors.push(`page : ${error.message}`));
-    page.on('requestfailed', (request) => errors.push(`réseau : ${request.url()}`));
+    page.on('requestfailed', (request) => {
+      // Sous Windows, Chromium annule la lecture en cours d'un blob vidéo quand inspectClip y saute : ce n'est pas une panne.
+      const seekAbort =
+        request.resourceType() === 'media' &&
+        request.url().startsWith('blob:') &&
+        request.failure()?.errorText === 'net::ERR_ABORTED';
+      if (!seekAbort) errors.push(`réseau : ${request.url()} (${request.failure()?.errorText ?? 'échec'})`);
+    });
     page.on('response', (response) => {
       if (response.status() >= 400) errors.push(`HTTP ${response.status()} : ${response.url()}`);
     });
@@ -75,7 +82,12 @@ async function scenario(name, { initScript, ...options }, run) {
     console.log(log.join('\n'));
   } finally {
     await context.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    // Sous Windows, Chromium garde des fichiers du profil verrouillés un moment après sa fermeture.
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+      console.warn(`  ! profil temporaire laissé en place (${error.code}) : ${profile}`);
+    }
   }
 }
 
@@ -1019,7 +1031,9 @@ try {
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter level.json' }).click()]);
     const exported = readFileSync(await download.path(), 'utf8');
     await page.locator('#status', { hasText: 'copié dans le presse-papiers' }).waitFor({ timeout: patient(5000) });
-    assert((await page.evaluate(() => navigator.clipboard.readText())) === exported, 'Le presse-papiers diffère du fichier');
+    // Le presse-papiers de Windows rend les fins de ligne en CRLF.
+    const clipboard = (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n');
+    assert(clipboard === exported, 'Le presse-papiers diffère du fichier');
     assert(download.suggestedFilename() === 'level.json', `Fichier nommé ${download.suggestedFilename()}`);
     const schema = JSON.parse(readFileSync(join(ROOT, 'engine', 'level', 'level.schema.json'), 'utf8'));
     const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);

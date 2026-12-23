@@ -7,6 +7,8 @@ export const WEBGPU_ARGS = [
   ...(process.platform === 'linux'
     ? ['--enable-features=Vulkan', '--use-angle=swiftshader', '--use-vulkan=swiftshader']
     : []),
+  // Sous Windows, le « headless shell » de Playwright ne rend aucun adaptateur sans WARP (D3D11 logiciel).
+  ...(process.platform === 'win32' ? ['--use-angle=d3d11-warp'] : []),
 ];
 
 export function assert(condition, message) {
