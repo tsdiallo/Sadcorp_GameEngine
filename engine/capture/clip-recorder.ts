@@ -111,13 +111,26 @@ export class ClipRecorder {
     let startedAt = 0;
     let durationMs = 0;
     let failed = false;
+    // Arrêt demandé avant la première tranche de l'encodeur : on l'attend, sinon le clip serait vide.
+    let stopRequestedAt = 0;
+    const stopNow = () => {
+      if (recorder.state === 'inactive') return;
+      durationMs = startedAt ? performance.now() - startedAt : 0;
+      recorder.stop();
+    };
     recorder.ondataavailable = ({ data }) => {
       if (data.size > 0) chunks.push(data);
+      if (stopRequestedAt && chunks.length > 0) stopNow();
     };
     const requestedAt = performance.now();
     const show = () => {
-      if (!startedAt && performance.now() - requestedAt > START_TIMEOUT_MS) return this.stop();
-      const elapsed = startedAt ? performance.now() - startedAt : 0;
+      const now = performance.now();
+      if (!startedAt && now - requestedAt > START_TIMEOUT_MS) return stopNow();
+      if (stopRequestedAt) {
+        if (now - stopRequestedAt > START_TIMEOUT_MS) return stopNow();
+        return this.#show('recording', '● Finalisation du clip…', '#ff5a4d');
+      }
+      const elapsed = startedAt ? now - startedAt : 0;
       if (elapsed >= this.#maxMs) this.stop();
       else this.#show('recording', `● REC ${(elapsed / 1000).toFixed(1)} / ${this.#maxMs / 1000} s`, '#ff5a4d');
     };
@@ -144,9 +157,10 @@ export class ClipRecorder {
     };
     this.#recorder = recorder;
     this.#finish = () => {
-      if (recorder.state === 'inactive') return;
-      durationMs = startedAt ? performance.now() - startedAt : 0;
-      recorder.stop();
+      if (recorder.state === 'inactive' || stopRequestedAt) return;
+      if (chunks.length > 0) return stopNow();
+      stopRequestedAt = performance.now();
+      recorder.requestData();
     };
     // Tranches d'une seconde : une erreur en cours de route laisse un fichier exploitable.
     recorder.start(1000);
