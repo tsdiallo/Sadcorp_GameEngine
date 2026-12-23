@@ -11,7 +11,7 @@
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tsdiallo/Sadcorp_GameEngine/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tsdiallo/Sadcorp_GameEngine?color=ffb454"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-3fb950"></a>
-  <a href="#tâches-ouvertes"><img alt="Tâches ouvertes: 13" src="https://img.shields.io/badge/t%C3%A2ches%20ouvertes-13-8957e5"></a>
+  <a href="#tâches-ouvertes"><img alt="Tâches ouvertes: 14" src="https://img.shields.io/badge/t%C3%A2ches%20ouvertes-14-8957e5"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/tsdiallo/Sadcorp_GameEngine"></a>
   <a href="https://github.com/tsdiallo/Sadcorp_GameEngine/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/tsdiallo/Sadcorp_GameEngine?style=flat&color=ffb454"></a>
@@ -32,6 +32,7 @@
   <a href="#démarrer">Démarrer</a> ·
   <a href="#ton-premier-jeu">Ton premier jeu</a> ·
   <a href="#éditeur-de-niveaux">Éditeur de niveaux</a> ·
+  <a href="#importer-des-bibliothèques-blender">Import Blender</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="#tâches-ouvertes">Tâches ouvertes</a> ·
   <a href="#contribuer">Contribuer</a>
@@ -56,6 +57,7 @@ Les collines, la piste, les plantes, la lumière et les caisses ci-dessus vienne
 | **Niveaux** | `level.json` versionné, 4 préréglages de terrain et 4 de lumière, zones de déclenchement, rechargement à chaud |
 | **Commandes** | Clavier de toute disposition, manette, joystick et boutons à l'écran |
 | **Assets** | Dépose un `.glb` : taille, orientation, niveaux de détail et collider sont gérés et contrôlés |
+| **Bibliothèques Blender** | Un dossier de `.blend` CC0 devient une série de modèles légers, avec vignettes et catalogue commun |
 | **Lumière précalculée** | Lightmaps Blender/Cycles facultatives, avec des garde-fous mémoire pour un PC de 16 Go. Sans elles, l'éclairage reste dynamique |
 | **Outils** | Éditeur de niveaux, inspecteur d'assets, planches-contacts, pilote automatique, enregistreur de clips, comparaison visuelle avec Cycles |
 | **Paliers** | `low`, `medium` et `high`, choisis selon le GPU, et résolution adaptative |
@@ -131,13 +133,33 @@ Les hauteurs se comptent **au-dessus du sol** : rien ne s'enfonce ni ne flotte q
 
 ## Éditeur de niveaux
 
-<p align="center"><img src="docs/images/editor.jpg" alt="L'éditeur de niveaux : une caisse sélectionnée avec sa poignée, la liste des objets et le panneau de réglages" width="800"></p>
+<p align="center"><img src="docs/images/editor.jpg" alt="L'éditeur de niveaux : une caisse sélectionnée avec sa poignée, la palette de modèles avec vignettes et la liste des objets" width="800"></p>
 
-Place tes modèles à la souris, choisis un relief et une lumière, puis clique sur **Tester le niveau** pour jouer au vrai jeu dans la page. **Exporter level.json** télécharge le fichier et le copie dans le presse-papiers.
+Trouve un modèle par nom, catégorie ou tag, clique sur sa vignette pour l'ajouter, puis déplace-le à la souris. Choisis un relief et une lumière, puis clique sur **Tester le niveau** pour jouer au vrai jeu dans la page. **Exporter level.json** télécharge le fichier et le copie dans le presse-papiers.
 
 <p align="center"><img src="docs/images/presets.jpg" alt="Quatre préréglages sur la même piste : plaine à midi, canyon au crépuscule, collines par temps couvert, steppe au soleil rasant" width="800"></p>
 
 <p align="center"><em>Une piste, quatre préréglages. Seuls deux mots changent dans le fichier.</em></p>
+
+## Importer des bibliothèques Blender
+
+<p align="center"><img src="docs/images/library.jpg" alt="L'éditeur de niveaux avec six modèles dans sa palette, et sur la piste des bidons, une lampe et un tuyau convertis depuis Blender" width="800"></p>
+
+<p align="center"><em>Les bidons, la lampe et le tuyau viennent de fichiers <code>.blend</code>, avec modificateurs et matières procédurales.</em></p>
+
+Télécharge une bibliothèque CC0, puis convertis-la. Il te faut [Blender](https://www.blender.org/download/) 5.3 ou plus récent :
+
+```sh
+npm run import-library -- --input chemin/vers/bibliotheque --dry-run    # liste le contenu, n'écrit rien
+npm run import-library -- --input chemin/vers/bibliotheque --limit 5    # convertit les 5 modèles suivants
+```
+
+- **Prêts à l'emploi.** Les Geometry Nodes deviennent des maillages, les matières des textures de 1024 px au plus, et les modèles lourds reçoivent des niveaux de détail. Chaque fichier doit passer `check-asset`.
+- **Doux pour un PC de 16 Go.** Un modèle à la fois, et Blender est arrêté au-delà de 8 Go. Le lancement suivant reprend où le précédent s'est arrêté.
+- **Clair sur ce qu'il écarte.** Fumée, feu, particules et modèles non CC0 sont listés avec la raison.
+- **Léger pour tes joueurs.** Le build ne livre que les modèles utilisés par ton jeu.
+
+L'outil a été essayé sur une petite bibliothèque faite pour ce projet, pas encore sur une grande bibliothèque publique : [ton retour aiderait](#tâches-ouvertes). [Toutes les options](tools/README.md#importer-une-bibliothèque-de-modèles).
 
 ## Lumière précalculée, écart mesuré
 
@@ -146,8 +168,6 @@ Place tes modèles à la souris, choisis un relief et une lumière, puis clique 
 <p align="center"><em>Temps réel seul, avec lightmap, puis référence Cycles, dans l'inspecteur d'assets et sans effets d'image. Écart avec Cycles : 22,9 dB sans lightmap, 35 dB avec (plus haut = mieux).</em></p>
 
 `npm run bake -- modele.glb` calcule avec Blender la lumière douce d'un décor fixe, et `npm run visual-diff` mesure ce qui sépare WebGPU de Cycles. Tes joueurs n'ont jamais besoin de Blender. [Mode d'emploi](tools/README.md).
-
-`npm run import-library` convertit un dossier de `.blend` CC0 en modèles `.glb` légers. Ils apparaissent avec vignette, recherche et filtres dans l'éditeur de niveaux et la Chambre Noire.
 
 ## Comment tout s'assemble
 
@@ -170,8 +190,9 @@ flowchart LR
 | --- | --- |
 | `engine/` | Le moteur, sans aucun code propre à un jeu |
 | `games/` | Une application autonome par jeu |
+| `assets/` | Modèles communs à tous les jeux, et leur catalogue. Un build ne prend que ceux qu'il utilise |
 | `editor/`, `studio/` | Outils de développement, jamais livrés aux joueurs |
-| `scripts/`, `tools/` | Contrôles en ligne de commande, plugins Vite, [précalcul de la lumière](tools/README.md) |
+| `scripts/`, `tools/` | Contrôles en ligne de commande, plugins Vite, [outils Blender](tools/README.md) |
 | `docs/` | [Le guide complet](docs/guide.md) |
 
 Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run check:boundaries` le vérifie.
@@ -185,7 +206,7 @@ Un jeu n'importe que `@engine`, et le moteur n'importe jamais un jeu. `npm run c
 | `npm run dev:desktop`, `npm run build:desktop` | Le même jeu en [application Windows](#application-windows) |
 | `npm run preview` | Sert le build, pour essayer l'application installée |
 | `npm test` | Tests unitaires |
-| `npm run verify` | Tout : isolation, tests, build, puis le jeu et l'éditeur dans un vrai navigateur (environ 10 minutes sans GPU) |
+| `npm run verify` | Tout : isolation, tests, build, puis le jeu et l'éditeur dans un vrai navigateur (environ 15 minutes sans GPU) |
 | `npm run check-asset -- modele.glb` | Rapport JSON sur un modèle |
 | `npm run contact-sheet -- modele.glb` | Six vues d'un modèle dans un PNG |
 | `npm run autoplay -- --gpu` | Mesure les images par seconde sur ton GPU |
@@ -205,13 +226,14 @@ npm run build:desktop -- mon-jeu     # un autre dossier de games/
 
 ## Tâches ouvertes
 
-**13 tâches sont à prendre :** 6 faciles, 4 moyennes et 3 grandes. Choisis-en une et [préviens-nous](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), pour que personne ne la fasse en double.
+**14 tâches sont à prendre :** 7 faciles, 4 moyennes et 3 grandes. Choisis-en une et [préviens-nous](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose), pour que personne ne la fasse en double.
 
 | Tâche | Par où commencer | Taille |
 | --- | --- | --- |
 | Dire comment la démo tourne sur ta carte graphique | `npm run autoplay -- --gpu` | Facile |
 | Essayer la démo sur un vrai téléphone ou avec une vraie manette | [Ouvre une issue](https://github.com/tsdiallo/Sadcorp_GameEngine/issues/new/choose) | Facile |
 | Précalculer une lightmap sous Windows avec une carte NVIDIA, AMD ou Intel, et donner durée et mémoire | [`tools/README.md`](tools/README.md) | Facile |
+| Importer une vraie bibliothèque CC0, comme *Charge*, et dire quels modèles échouent | [`tools/README.md`](tools/README.md#importer-une-bibliothèque-de-modèles) | Facile |
 | Lancer l'application Windows et dire si WebGPU, F11 et les clips marchent | [README](#application-windows) | Facile |
 | Ajouter un préréglage de terrain ou de lumière | [`engine/level/presets.ts`](engine/level/presets.ts) | Facile |
 | Traduire le guide en anglais | [`docs/guide.md`](docs/guide.md) | Facile |

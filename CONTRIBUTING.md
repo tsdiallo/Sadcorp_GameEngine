@@ -26,7 +26,7 @@ npm run dev
 
    ```sh
    npm run check:boundaries && npm test && npm run build   # under a minute
-   npm run verify                                          # about 10 minutes, in a real browser
+   npm run verify                                          # about 15 minutes, in a real browser
    ```
 
    Run `verify` if you touch rendering, input, physics or the editor. Its screenshots land in `artifacts/verify/`.
