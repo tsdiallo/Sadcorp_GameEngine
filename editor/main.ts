@@ -1,9 +1,9 @@
 import {
-  EMPTY_LEVEL, formatLevel, LevelError, parseLevel, readLevel, startEngine, THREE, watchLevel, type Engine, type LevelData,
+  createAssetGallery, EMPTY_LEVEL, formatLevel, LevelError, parseLevel, readCatalog, readLevel, startEngine, THREE, watchLevel, type Engine, type LevelData,
 } from '@engine';
 import { createButton } from './fields.ts';
 import { LevelHistory } from './history.ts';
-import { addObject, addTrigger, addZone, duplicateItem, listItems, isSameItem, movePlacement, removeItem, type ItemRef } from './items.ts';
+import { addObject, addTrigger, addZone, besideSpawn, duplicateItem, listItems, isSameItem, movePlacement, removeItem, type ItemRef } from './items.ts';
 import { createPanel } from './panel.ts';
 import { createStage, type GizmoMode, type Stage } from './stage.ts';
 
@@ -15,6 +15,7 @@ declare global {
 }
 
 const LEVEL_URL = './level.json';
+let catalogProblem = '';
 
 function element<T extends HTMLElement>(selector: string): T {
   const found = document.querySelector<T>(selector);
@@ -259,25 +260,30 @@ watchLevel(LEVEL_URL, (level) => {
   else void open(level).then(() => say('level.json a changé sur le disque : version reprise.', 'done'));
 });
 
-const assets = (await fetch('/editor-assets.json').then((response) => response.json())) as string[];
 const drop = (create: (level: LevelData, x: number, z: number) => readonly [LevelData, ItemRef]) => {
   if (!stage) return;
   const { x, z } = stage.dropPoint();
   add(create(history.current, x, z));
 };
-element('#assets').append(
-  ...assets.map((asset) => {
-    const button = createButton(asset.replace(/^.*\//, ''), () => drop((level, x, z) => addObject(level, asset, x, z)));
-    button.title = asset;
-    return button;
-  }),
+const catalog = await readCatalog().catch((error: unknown) => {
+  catalogProblem = explain(error);
+  return [];
+});
+createAssetGallery(element('#assets'), catalog, ({ glb }) => {
+  drop((level, x, z) => {
+    const place = besideSpawn(level, x, z);
+    return addObject(level, glb, place.x, place.z);
+  });
+});
+element('#zones').append(
   createButton('Zone de déclenchement', () => drop(addTrigger)),
   createButton('Zone de végétation', () => drop(addZone)),
 );
 
 try {
   await open(await readLevel(LEVEL_URL));
-  say(HELP);
+  if (catalogProblem) say(catalogProblem, 'error');
+  else say(HELP);
 } catch (error) {
   await open(EMPTY_LEVEL);
   const isMissing = error instanceof LevelError && error.isMissing;

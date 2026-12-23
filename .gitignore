@@ -6,3 +6,8 @@ artifacts/
 __pycache__/
 src-tauri/target/
 src-tauri/gen/
+# Bibliothèques Blender d'origine : trop lourdes pour Git. Les .glb importés, eux, se versionnent.
+*.blend
+*.blend[0-9]*
+*.vdb
+assets/blend/

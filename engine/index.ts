@@ -4,6 +4,8 @@
  */
 export { loadAsset } from './assets/load-asset.ts';
 export type { LoadAssetOptions } from './assets/load-asset.ts';
+export { readCatalog } from './assets/catalog.ts';
+export type { CatalogAsset } from './assets/catalog.ts';
 export type { AssetLod, AssetOptions, GameAsset } from './assets/build-asset.ts';
 export type { Collider, ColliderKind, Point3 } from './assets/collider.ts';
 export { loadHdri } from './assets/load-hdri.ts';
@@ -91,6 +93,7 @@ export type { Puff, PuffsOptions } from './render/puffs.ts';
 /** Souris et poignées d'édition, pour les outils. Un jeu qui ne les importe pas ne les embarque pas. */
 export { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export { TransformControls } from 'three/addons/controls/TransformControls.js';
+export { createAssetGallery } from './ui/asset-gallery.ts';
 export { registerServiceWorker } from './pwa/register.ts';
 
 /** Three.js (build WebGPU), réexporté pour que tous les jeux partagent la version du moteur. */

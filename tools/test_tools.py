@@ -1,4 +1,4 @@
-"""Contrôles de compare.py et des garde-fous de bake_cycles.py. Blender n'est pas nécessaire.
+"""Contrôles de compare.py et des garde-fous de bake_cycles.py et import_blender_library.py. Blender n'est pas nécessaire.
 
     npm run test:tools
 """
@@ -17,7 +17,9 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bake_cycles  # noqa: E402
+import blender_process  # noqa: E402
 import compare  # noqa: E402
+import import_blender_library as library  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parent
 SHELTER = TOOLS / "samples" / "shelter.glb"
@@ -83,7 +85,7 @@ class BakeGuards(unittest.TestCase):
     def plan(self, *args):
         return bake_cycles.make_plan(bake_cycles.parse_options([str(SHELTER), *map(str, args)]))
 
-    def refuse(self, message, *args, code=bake_cycles.EXIT_REFUSED):
+    def refuse(self, message, *args, code=blender_process.EXIT_REFUSED):
         with self.assertRaisesRegex(bake_cycles.Refused, message) as caught:
             self.plan(*args)
         self.assertEqual(caught.exception.code, code)
@@ -102,10 +104,10 @@ class BakeGuards(unittest.TestCase):
         self.plan("--resolution", 2048, "--samples", 256, "--unlock")
 
     def test_memory(self):
-        self.refuse("Baisse --resolution", "--ram", 0.5, code=bake_cycles.EXIT_MEMORY)
+        self.refuse("Baisse --resolution", "--ram", 0.5, code=blender_process.EXIT_MEMORY)
         gb = bake_cycles.GB
         with mock.patch.object(bake_cycles, "memory_status", return_value=(16 * gb, 0.5 * gb)):
-            self.refuse("Ferme des applications", code=bake_cycles.EXIT_MEMORY)
+            self.refuse("Ferme des applications", code=blender_process.EXIT_MEMORY)
         with mock.patch.object(bake_cycles, "memory_status", return_value=(8 * gb, 8 * gb)):
             self.assertAlmostEqual(self.plan()["budget"], 4.8 * gb)
 
@@ -113,7 +115,7 @@ class BakeGuards(unittest.TestCase):
         greedy = [sys.executable, "-c", "import time; data = b'x' * 300_000_000; time.sleep(30)"]
         with self.assertRaisesRegex(bake_cycles.Refused, "dépassé") as caught:
             bake_cycles.launch(greedy, [], {"budget": 150 * 1024**2})
-        self.assertEqual(caught.exception.code, bake_cycles.EXIT_MEMORY)
+        self.assertEqual(caught.exception.code, blender_process.EXIT_MEMORY)
 
     def test_bad_files(self):
         with self.assertRaisesRegex(bake_cycles.Refused, "introuvable"):
@@ -128,7 +130,7 @@ class BakeGuards(unittest.TestCase):
 
     def test_missing_blender(self):
         result = run("bake_cycles.py", SHELTER, "--blender", "absent")
-        self.assertEqual(result.returncode, bake_cycles.EXIT_NO_BLENDER)
+        self.assertEqual(result.returncode, blender_process.EXIT_NO_BLENDER)
         self.assertIn("Blender n'est pas installé", result.stderr)
 
     def test_every_light_is_readable(self):
@@ -138,6 +140,92 @@ class BakeGuards(unittest.TestCase):
             data = numpy.frombuffer(bake_cycles.base64.b64decode(light["sky"]["data"]), "<f2")
             self.assertEqual(len(data), pixels, path.name)
             self.assertTrue(numpy.isfinite(data).all() and data.min() >= 0 and data.max() > 0, path.name)
+
+
+class ImportLibrary(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.input = self.folder / "charge"
+        (self.input / "Scrapyard").mkdir(parents=True)
+        for name in ("Scrapyard/barrel.blend", "Scrapyard/barrel.blend1", "fx.blend"):
+            (self.input / name).write_bytes(b"BLENDER")
+        self.out = self.folder / "assets" / "library" / "charge"
+
+    def options(self, *more):
+        return library.parse_options(["--input", str(self.input), "--out", str(self.out), *more])
+
+    def asset(self, name, **more):
+        return {"file": "Scrapyard/barrel.blend", "kind": "objects", "name": name, "catalog": library.NO_FOLDER, "tags": [], "license": "", "scale": 1, "triangles": 12, "warnings": [], **more}
+
+    def test_dry_run_without_blender(self):
+        result = run("import_blender_library.py", "--input", self.input, "--out", self.out, "--dry-run", "--blender", self.folder / "absent")
+        report = json.loads(result.stdout)
+        self.assertEqual((result.returncode, report["blender"], report["files"]), (0, None, ["Scrapyard/barrel.blend", "fx.blend"]))
+        self.assertIn("https://www.blender.org/download/", result.stderr)
+        self.assertFalse((self.folder / "assets").exists())
+
+    def test_import_without_blender(self):
+        result = run("import_blender_library.py", "--input", self.input, "--out", self.out, "--blender", self.folder / "absent")
+        self.assertEqual((result.returncode, result.stdout), (blender_process.EXIT_NO_BLENDER, ""))
+        self.assertFalse((self.folder / "assets").exists())
+
+    def test_refused_settings(self):
+        for wrong in (["--tex-size", "2048"], ["--triangles", "60000"], ["--limit", "-1"], ["--license", "CC-BY-4.0"], ["--out", str(self.folder / "ailleurs")]):
+            with self.subTest(wrong), self.assertRaises(blender_process.Refused):
+                self.options(*wrong)
+
+    def test_sorting(self):
+        identifier = "0a1b2c3d-0000-4000-8000-000000000001"
+        (self.input / "blender_assets.cats.txt").write_text(f"VERSION 1\n{identifier}:Industrial/Pipes:Industrial-Pipes\n", encoding="utf-8")
+        found = [
+            self.asset("Bidon rouillé"),
+            self.asset("Bidon rouille", license="CC0"),
+            self.asset("Tuyau", catalog=identifier, tags=["métal"]),
+            self.asset("Panneau", license="CC-BY-4.0"),
+            self.asset("Fumée", problem="effect", message="volume"),
+        ]
+        ready, excluded = library.sort_assets(self.options(), found, [{"file": "fx.blend", "marked": 5, "meshes": 1, "scale": 1}], [])
+        self.assertEqual({entry["name"]: (entry["id"], entry["category"], entry["tags"]) for entry in ready}, {
+            "Bidon rouille": ("charge/bidon-rouille", "Scrapyard", []),
+            "Bidon rouillé": ("charge/bidon-rouille-barrel", "Scrapyard", []),
+            "Tuyau": ("charge/tuyau", "Industrial", ["Pipes", "métal"]),
+        })
+        self.assertEqual({entry["name"]: entry["reason"] for entry in excluded}, {"Panneau": "license", "Fumée": "effect"})
+
+    def test_library_without_marked_assets(self):
+        done = [{"file": "Scrapyard/barrel.blend", "marked": 0, "meshes": 2, "scale": 1}, {"file": "vide.blend", "marked": 0, "meshes": 0, "scale": 1}]
+        ready, _ = library.sort_assets(self.options(), [], done, [{"file": "abime.blend", "name": None, "message": "illisible"}])
+        self.assertEqual([entry["id"] for entry in ready], ["charge/barrel"])
+
+    def test_scan_survives_a_crash(self):
+        """Blender s'arrête net sur un asset : lui seul est écarté."""
+
+        def blender(command, options, job, log):
+            events = [{"at": ["a.blend", None]}]
+            for name in ("Bon", "Fatal", "Dernier"):
+                if ["a.blend", name] in job["skip"]:
+                    continue
+                events.append({"at": ["a.blend", name]})
+                if name == "Fatal":
+                    return events, "Blender s'est arrêté."
+                events.append({"asset": self.asset(name)})
+            return [*events, {"done": {"file": "a.blend", "marked": 3, "others": 0, "meshes": 0, "scale": 1}}], None
+
+        with mock.patch.object(library, "blender_job", blender), mock.patch.object(library, "say"):
+            assets, _, failures = library.scan([], self.options(), ["a.blend"], self.folder / "log")
+        self.assertEqual(([asset["name"] for asset in assets], [failure["name"] for failure in failures]), (["Bon", "Dernier"], ["Fatal"]))
+
+    def test_catalog_keeps_other_libraries(self):
+        path = self.folder / "catalog.json"
+        rows = [{"id": "b/x", "library": "b"}, {"id": "a/x", "library": "a"}]
+        library.write_catalog(path, rows)
+        self.assertEqual(library.read_catalog(path), {"version": 1, "assets": rows[::-1]})
+        self.assertEqual([entry.name for entry in self.folder.glob("catalog*")], ["catalog.json"])
+        path.write_text("{", encoding="utf-8")
+        with self.assertRaises(blender_process.Refused):
+            library.read_catalog(path)
 
 
 if __name__ == "__main__":

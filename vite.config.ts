@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { assetLibrary } from './tools/asset-library-plugin.ts';
 import { gameConfigReload } from './tools/config-plugin.ts';
-import { assetList, devPage } from './tools/dev-page-plugin.ts';
+import { devPage } from './tools/dev-page-plugin.ts';
 import { pwaServiceWorker } from './tools/pwa-plugin.ts';
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -56,7 +57,8 @@ export default defineConfig({
     pwaServiceWorker(),
     devPage('/studio.html', fromRoot('./studio')),
     devPage('/editor.html', fromRoot('./editor')),
-    assetList(),
+    // `npm run verify` met une bibliothèque d'exemple à la place de assets/.
+    assetLibrary(process.env.ASSET_LIBRARY ?? fromRoot('./assets')),
   ],
   test: { root: fromRoot('.'), include: ['tests/**/*.test.ts'] },
 });

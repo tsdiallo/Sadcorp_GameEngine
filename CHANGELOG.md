@@ -6,6 +6,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No ver
 
 ### Added
 
+- Import of CC0 Blender libraries (`npm run import-library`), with a shared `assets/catalog.json` shown as a searchable gallery in the level editor and the asset inspector
 - Windows app built with Tauri around the same web build (`npm run build:desktop`), with F11 fullscreen
 - Optional light baking with Blender/Cycles (`npm run bake`), a `lightmap` field in `level.json`, and `npm run visual-diff` to measure the distance to a Cycles reference
 - Versioned `level.json` format, loaded with one call, and a visual editor at `/editor.html` ([#6](https://github.com/tsdiallo/Sadcorp_GameEngine/pull/6))

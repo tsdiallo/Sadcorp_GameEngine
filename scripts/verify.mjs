@@ -14,7 +14,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { AUTOPLAY_SCREENS, readAutoplay } from './autoplay.mjs';
-import { openInStudio, photograph, renderContactSheet, startStudioServer } from './contact-sheet.mjs';
+import { openInStudio, photograph, renderContactSheet, startStudioServer, waitForAsset, waitForStudio } from './contact-sheet.mjs';
 import { assert, WEBGPU_ARGS } from './lib.mjs';
 import { lightmapOf, runPython, SAMPLE, shootReferenceView } from './visual-diff.mjs';
 
@@ -262,6 +262,8 @@ mkdirSync(OUT, { recursive: true });
 const GAME_COPY = mkdtempSync(join(ROOT, 'artifacts', 'game-copy-'));
 /** L'éditeur a sa propre copie : son scénario réécrit level.json pendant que d'autres le lisent. */
 const EDITED_COPY = mkdtempSync(join(ROOT, 'artifacts', 'game-copy-'));
+/** Un jeu branché sur la petite bibliothèque d'exemple, importée d'avance : Blender n'est pas nécessaire. */
+const LIBRARY_COPY = mkdtempSync(join(ROOT, 'artifacts', 'game-copy-'));
 const captures = [];
 const capture = (suffix) => {
   const path = join(OUT, `${GAME}${suffix}.png`);
@@ -272,6 +274,7 @@ const capture = (suffix) => {
 const server = await preview({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'warn' });
 let studioServer;
 let editorServer;
+let libraryServer;
 let serverClosed = false;
 const closeServer = async () => {
   if (serverClosed) return;
@@ -286,6 +289,10 @@ try {
   cpSync(join(ROOT, 'games', GAME), EDITED_COPY, { recursive: true });
   studioServer = await startStudioServer(GAME_COPY);
   editorServer = await startStudioServer(EDITED_COPY);
+  cpSync(join(ROOT, 'games', GAME), LIBRARY_COPY, { recursive: true });
+  process.env.ASSET_LIBRARY = join(ROOT, 'tools', 'samples', 'assets');
+  libraryServer = await startStudioServer(LIBRARY_COPY);
+  delete process.env.ASSET_LIBRARY;
 
   await scenario('Jeu avec WebGPU', { viewport: TINY }, async (page) => {
     await openGame(page, url);
@@ -952,7 +959,7 @@ try {
     const opened = await readDraft();
 
     // Une caisse est ajoutée au centre de la vue, puis manipulée à la souris avec la poignée.
-    await page.locator('#assets button', { hasText: 'crate.glb' }).click();
+    await page.locator('[data-asset="demo/crate"]').click();
     await page.waitForFunction(() => window.__EDITOR__.stage.level.objects.length === 6);
     await page.locator('#items button', { hasText: 'crate-1' }).click();
     await frames(3);
@@ -1052,7 +1059,7 @@ try {
   const editorTest = () => scenario('Éditeur : tester le niveau et revenir', { viewport: EDITOR_SCREEN }, async (page, context) => {
     await openEditor(page, studioServer.gameUrl);
     await page.getByLabel('Ambiance').selectOption('midi');
-    await page.locator('#assets button', { hasText: 'crate.glb' }).click();
+    await page.locator('[data-asset="demo/crate"]').click();
     await page.waitForFunction(() => window.__EDITOR__.stage.level.objects.length === 6);
     const draft = await page.evaluate(() => window.__EDITOR__.level);
     const cdp = await context.newCDPSession(page);
@@ -1099,6 +1106,99 @@ try {
       "le jeu testé reçoit le niveau en cours, l'éditeur se met en pause puis reprend",
       `${TEST_CYCLES} allers-retours ; cadres/documents/écouteurs/Mo : ${trace}`,
     ];
+  });
+
+  /** Un modèle importé d'une bibliothèque Blender : trouvé dans la palette, posé, exporté, puis touché dans le jeu. */
+  const library = () => scenario("Bibliothèque d'assets dans l'éditeur", { viewport: EDITOR_SCREEN }, async (page, context) => {
+    const { gameUrl } = libraryServer;
+    await openEditor(page, gameUrl);
+    const shown = () => page.locator('#assets [data-asset]:visible').evaluateAll((cards) => cards.map((card) => card.dataset.asset));
+    const total = (await shown()).length;
+    assert(total === 6, `${total} modèles dans la palette au lieu de 6`);
+    await page.getByLabel('Catégorie').selectOption('Scrapyard');
+    const inCategory = (await shown()).join(', ');
+    assert(inCategory === 'scrapyard/barrel-lamp, scrapyard/rusty-barrel', `Catégorie Scrapyard : ${inCategory}`);
+    await page.getByLabel('Tag').selectOption('barrel');
+    assert((await shown()).join() === 'scrapyard/rusty-barrel', `Tag barrel : ${await shown()}`);
+    await page.getByLabel('Tag').selectOption('');
+    await page.getByLabel('Rechercher un modèle').fill('introuvable');
+    assert((await shown()).length === 0, 'La recherche ne filtre pas');
+    await page.getByLabel('Rechercher un modèle').fill('RUSTY bar');
+    assert((await shown()).join() === 'scrapyard/rusty-barrel', `Recherche : ${await shown()}`);
+
+    const count = await page.evaluate(() => window.__EDITOR__.level.objects.length);
+    await page.locator('[data-asset="scrapyard/rusty-barrel"]').click();
+    await page.waitForFunction((before) => window.__EDITOR__.stage.level.objects.length === before + 1, count);
+    await page.getByLabel('Rechercher un modèle').fill('');
+    await page.waitForFunction(() => [...document.querySelectorAll('#assets [data-asset]:not([hidden]) img')].every((image) => image.naturalWidth === 256));
+    await page.locator('#items button', { hasText: 'rusty-barrel-1' }).click();
+    const view = await page.locator('#view').boundingBox();
+    await page.mouse.move(view.x + view.width / 2, view.y + view.height / 3);
+    for (let i = 0; i < 12; i += 1) await page.mouse.wheel(0, -240);
+    await waitFrames(page, 10);
+    await page.screenshot({ path: capture('-editeur-bibliotheque') });
+    await page.getByLabel('Catégorie').selectOption('');
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter level.json' }).click()]);
+    const exported = readFileSync(await download.path(), 'utf8');
+    const placed = JSON.parse(exported).objects.at(-1);
+    assert(placed.asset === './assets/library/scrapyard/rusty-barrel.glb', `Asset exporté : ${placed.asset}`);
+    writeFileSync(join(LIBRARY_COPY, 'public', 'level.json'), exported);
+    const before = await readLevelState(page, 'editor');
+    await page.close();
+
+    const player = await context.newPage();
+    const errors = [];
+    player.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    player.on('pageerror', (error) => errors.push(error.message));
+    await openGame(player, gameUrl, '&quality=low');
+    const after = await readLevelState(player, 'game');
+    assert(JSON.stringify(before.objects) === JSON.stringify(after.objects), "Le modèle n'est pas à la même place dans le jeu");
+    // Un rayon tiré du ciel s'arrête sur le couvercle du bidon, et sur le sol juste à côté.
+    const hits = await player.evaluate(([x, , z]) => {
+      const { level, terrain } = window.__SANDBOX__;
+      const height = (dx) => {
+        const from = terrain.height(x + dx, z) + 20;
+        const hit = level.physics.raycast({ x: x + dx, y: from, z }, { x: 0, y: -1, z: 0 }, 40);
+        return from - hit.distance - terrain.height(x + dx, z);
+      };
+      return { top: height(0), beside: height(1) };
+    }, placed.position);
+    assert(Math.abs(hits.top - 0.88) < 0.05 && Math.abs(hits.beside) < 0.05, `Collider du bidon : ${JSON.stringify(hits)}`);
+    await player.evaluate(([x, , z]) => {
+      const { vehicle, terrain, rig } = window.__SANDBOX__;
+      vehicle.body.teleport({ x: x + 2.5, y: terrain.height(x + 2.5, z - 1) + 0.5, z: z - 1 }, { x: 0, y: 0, z: 0, w: 1 });
+      rig.snap();
+    }, placed.position);
+    await waitSteps(player, 40);
+    await player.screenshot({ path: capture('-jeu-bibliotheque') });
+    assert(errors.length === 0, `Erreurs dans le jeu : ${errors.join(' ; ')}`);
+    return [
+      `${total} modèles avec vignettes, filtrés par texte, catégorie et tag`,
+      `bidon posé en 1 clic, exporté, retrouvé à la même place dans le jeu avec son collider (${hits.top.toFixed(2)} m de haut)`,
+    ];
+  });
+
+  const libraryStudio = () => scenario("Bibliothèque d'assets dans la Chambre Noire", { viewport: { width: 960, height: 720 } }, async (page) => {
+    await waitForStudio(page, libraryServer.url);
+    await page.locator('#library summary', { hasText: 'Bibliothèque (6)' }).click();
+    const names = await page.locator('#library [data-asset]').evaluateAll((cards) => cards.map((card) => card.dataset.asset));
+    for (const name of names) {
+      await page.locator(`#library [data-asset="${name}"]`).click();
+      await waitForAsset(page);
+    }
+    await page.locator('#library [data-asset="scrapyard/barrel-lamp"]').click();
+    await waitForAsset(page);
+    await waitFrames(page, 3);
+    await page.screenshot({ path: capture('-chambre-noire-bibliotheque') });
+    const images = [];
+    for (const lighting of ['neutral', 'golden', 'noon']) {
+      await page.evaluate((id) => window.__STUDIO__.setLighting(id), lighting);
+      images.push(await photograph(page));
+      writeFileSync(capture(`-bibliotheque-${lighting}`), images.at(-1));
+    }
+    await assertAllDifferent(page, images, 0.03, 'éclairages');
+    return [`${names.length} modèles ouverts depuis la galerie`, 'bidon importé vu sous les 3 éclairages'];
   });
 
   /** Lance des scénarios ensemble : réservé à ceux qui ne mesurent pas de cadence. */
@@ -1229,7 +1329,7 @@ try {
   if (IS_DEMO) await together([controls, phone, hotReload, readable]);
   await together(IS_DEMO ? [bakedLight, bakedLevel] : [bakedLight]);
   await together([pwa, studio]);
-  if (IS_DEMO) await together([editor, editorTest]);
+  if (IS_DEMO) await together([editor, editorTest, library, libraryStudio]);
 
   console.log(`\n✓ Vérification réussie\n  Captures :\n    ${captures.join('\n    ')}`);
 } catch (error) {
@@ -1239,5 +1339,6 @@ try {
   await closeServer();
   await studioServer?.close();
   await editorServer?.close();
-  for (const copy of [GAME_COPY, EDITED_COPY]) rmSync(copy, { recursive: true, force: true });
+  await libraryServer?.close();
+  for (const copy of [GAME_COPY, EDITED_COPY, LIBRARY_COPY]) rmSync(copy, { recursive: true, force: true });
 }

@@ -130,6 +130,14 @@ export function freeId(taken: readonly { readonly id: string }[], name: string):
 
 type Added = readonly [level: LevelData, item: ItemRef];
 
+/** L'éditeur s'ouvre centré sur le départ : un objet posé là se retrouverait dans la voiture. Il est mis à côté. */
+export function besideSpawn({ spawn }: LevelData, x: number, z: number, distance = 5): { x: number; z: number } {
+  const [spawnX, , spawnZ] = spawn.position;
+  if (Math.hypot(x - spawnX, z - spawnZ) >= distance) return { x, z };
+  const angle = ((spawn.heading ?? 0) * Math.PI) / 180;
+  return { x: spawnX + Math.cos(angle) * distance, z: spawnZ - Math.sin(angle) * distance };
+}
+
 export function addObject(level: LevelData, asset: string, x: number, z: number): Added {
   const id = freeId(level.objects, asset);
   const objects = [...level.objects, { id, asset, position: [meters(x), 0, meters(z)] as const }];

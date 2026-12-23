@@ -9,29 +9,32 @@ Mode d'emploi : tools/README.md.
 
 import argparse
 import base64
-import ctypes
-import glob
-import importlib.util
 import json
 import math
 import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
-import time
 import warnings
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-LIGHTS = TOOLS / "lights"
-GB = 1024**3
+sys.path.insert(0, str(TOOLS))  # Lancé par Blender, Python ne cherche pas à côté du script.
+from blender_process import (  # noqa: E402
+    EXIT_MEMORY,
+    EXIT_NO_BLENDER,
+    GB,
+    Refused,
+    choose_device,
+    find_blender,
+    memory_status,
+    run_watched,
+    with_fallback,
+)
 
-EXIT_REFUSED = 2  # réglage ou fichier refusé
-EXIT_NO_BLENDER = 3
-EXIT_MEMORY = 4
+LIGHTS = TOOLS / "lights"
 
 SIZES = (128, 256, 512, 1024, 2048)
 SAFE = {"resolution": 1024, "samples": 64}
@@ -39,12 +42,6 @@ UNLOCKED = {"resolution": 2048, "samples": 256}
 MIN_BLENDER = (4, 2)
 CHILD = "SADCORP_BAKE_CHILD"
 LOD_NAME = re.compile(r"(?:^|[_\-. ])LOD_?(\d+)(?:\.\d+)?$", re.IGNORECASE)
-
-
-class Refused(Exception):
-    def __init__(self, message, code=EXIT_REFUSED):
-        super().__init__(message)
-        self.code = code
 
 
 # --- Réglages et garde-fous : aucun besoin de Blender -------------------------------------------
@@ -129,24 +126,6 @@ def read_light(name):
     return path.stem, light
 
 
-def memory_status():
-    """(mémoire totale, mémoire libre) en octets, ou None si le système ne le dit pas."""
-    if sys.platform == "win32":
-
-        class Status(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
-                (name, ctypes.c_ulonglong) for name in ("total", "free", "page", "free_page", "virtual", "free_virtual", "extended")
-            ]
-
-        status = Status(length=ctypes.sizeof(Status))
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return status.total, status.free
-    elif os.path.exists("/proc/meminfo"):
-        fields = dict(line.split(":") for line in Path("/proc/meminfo").read_text().splitlines())
-        return tuple(int(fields[name].split()[0]) * 1024 for name in ("MemTotal", "MemAvailable"))
-    return None
-
-
 def make_plan(options):
     """Vérifie tout ce qui peut l'être avant de lancer Blender."""
     limits = UNLOCKED if options.unlock else SAFE
@@ -211,132 +190,18 @@ def print_plan(options, plan):
 # --- Lancement et surveillance de Blender ---------------------------------------------------------
 
 
-def find_blender(wanted):
-    """Commande qui ouvre Blender sans fenêtre sur ce script, ou None."""
-    candidates = [wanted] if wanted else [os.environ.get("BLENDER"), shutil.which("blender")]
-    if not wanted and sys.platform == "win32":
-        for root in filter(None, (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"))):
-            candidates += sorted(glob.glob(rf"{root}\Blender Foundation\Blender *\blender.exe"), reverse=True)
-            candidates.append(rf"{root}\Steam\steamapps\common\Blender\blender.exe")
-    if not wanted and sys.platform == "darwin":
-        candidates.append("/Applications/Blender.app/Contents/MacOS/Blender")
-    for path in filter(None, candidates):
-        if not os.path.isfile(path):
-            continue
-        try:
-            text = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=120).stdout
-        except (OSError, subprocess.SubprocessError):
-            continue
-        version = re.search(r"Blender (\d+)\.(\d+)", text)
-        if version and tuple(map(int, version.groups())) >= MIN_BLENDER:
-            name = f"Blender {version[1]}.{version[2]} ({path})"
-            return name, [path, "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(Path(__file__).resolve()), "--"]
-        if version:
-            print(f"! Blender {version[1]}.{version[2]} ignoré : il faut {MIN_BLENDER[0]}.{MIN_BLENDER[1]} ou plus récent ({path})")
-    if not wanted and importlib.util.find_spec("bpy"):
-        return "Blender, installé comme module Python", [sys.executable, str(Path(__file__).resolve()), "--"]
-    return None
-
-
 NO_BLENDER = """Blender n'est pas installé, ou pas trouvé.
   1. Installe-le depuis https://www.blender.org/download/ (4.2 ou plus récent).
   2. Relance la commande. S'il n'est toujours pas trouvé, ajoute --blender "chemin/vers/blender".
 Le jeu n'en a pas besoin : sans lumière précalculée, il garde son éclairage dynamique."""
 
 
-def process_memory(process):
-    """Mémoire occupée par un processus, en octets. 0 si le système ne le dit pas."""
-    try:
-        if sys.platform == "win32":
-
-            class Counters(ctypes.Structure):
-                _fields_ = [("size", ctypes.c_ulong), ("faults", ctypes.c_ulong)] + [
-                    (name, ctypes.c_size_t)
-                    for name in ("peak", "current", "a", "b", "c", "d", "pagefile", "peak_pagefile")
-                ]
-
-            counters = Counters(size=ctypes.sizeof(Counters))
-            handle = ctypes.c_void_p(int(process._handle))
-            ok = ctypes.windll.kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.size)
-            return max(counters.current, counters.pagefile) if ok else 0
-        if os.path.exists(f"/proc/{process.pid}/status"):
-            found = re.search(r"VmRSS:\s+(\d+)", Path(f"/proc/{process.pid}/status").read_text())
-            return int(found[1]) * 1024 if found else 0
-        text = subprocess.run(["ps", "-o", "rss=", "-p", str(process.pid)], capture_output=True, text=True).stdout
-        return int(text or 0) * 1024
-    except (OSError, ValueError):
-        return 0
-
-
 def launch(command, argv, plan):
-    """Lance Blender et l'arrête s'il dépasse le budget : un PC qui sature devient inutilisable."""
-    with tempfile.TemporaryDirectory(prefix="bake-") as folder:  # Vidé même si Blender est arrêté net.
-        process = subprocess.Popen([*command, *argv], env={**os.environ, CHILD: "1", "TMPDIR": folder, "TEMP": folder, "TMP": folder})
-        watch(process, plan)
-
-
-def watch(process, plan):
-    peak, started = 0, time.monotonic()
-    try:
-        while process.poll() is None:
-            peak = max(peak, process_memory(process))
-            if peak > plan["budget"]:
-                process.kill()
-                process.wait()
-                raise Refused(
-                    f"Blender arrêté à {peak / GB:.1f} Go : budget de {plan['budget'] / GB:.1f} Go dépassé. Rien n'a été écrit. Baisse --resolution.",
-                    EXIT_MEMORY,
-                )
-            time.sleep(0.2)
-    except KeyboardInterrupt:
-        process.kill()
-        raise
-    if process.returncode:
-        raise Refused(f"Blender s'est arrêté avec le code {process.returncode}. Son message est plus haut.", max(process.returncode, 1))
-    print(f"✓ Terminé en {time.monotonic() - started:.0f} s, {peak / GB:.1f} Go au plus pour un budget de {plan['budget'] / GB:.1f} Go")
+    seconds, peak = run_watched([*command, *argv], plan["budget"], {CHILD: "1"}, hint="Baisse --resolution.")
+    print(f"✓ Terminé en {seconds:.0f} s, {peak / GB:.1f} Go au plus pour un budget de {plan['budget'] / GB:.1f} Go")
 
 
 # --- Travail dans Blender -------------------------------------------------------------------------
-
-
-def choose_device(bpy, wanted):
-    """Première famille de GPU utilisable, sinon le processeur. Ne lève jamais d'erreur en mode auto."""
-    scene = bpy.context.scene
-    scene.cycles.device = "CPU"
-    if wanted == "cpu":
-        return "processeur"
-    try:
-        preferences = bpy.context.preferences.addons["cycles"].preferences
-        for family in ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL"):
-            try:
-                preferences.compute_device_type = family
-                preferences.refresh_devices()
-            except (TypeError, RuntimeError):
-                continue  # Famille absente de ce système.
-            devices = [device for device in preferences.devices if device.type == family]
-            if devices:
-                for device in preferences.devices:
-                    device.use = device.type == family
-                scene.cycles.device = "GPU"
-                return f"{devices[0].name} ({family})"
-        preferences.compute_device_type = "NONE"
-    except (KeyError, AttributeError, TypeError):
-        pass
-    if wanted == "gpu":
-        raise Refused("Aucune carte graphique utilisable par Cycles. Relance avec --device auto.")
-    return "processeur, faute de carte graphique utilisable"
-
-
-def with_fallback(bpy, options, work):
-    """Un pilote ancien ou une carte trop petite échoue en plein calcul : on recommence sur le processeur."""
-    try:
-        return work()
-    except RuntimeError as error:
-        if bpy.context.scene.cycles.device != "GPU" or options.device == "gpu":
-            raise
-        print(f"! La carte graphique a échoué ({str(error).strip()}). Nouvel essai sur le processeur.")
-        bpy.context.scene.cycles.device = "CPU"
-        return work()
 
 
 def lod_level(item):
@@ -713,7 +578,7 @@ def main():
         warnings.simplefilter("ignore", DeprecationWarning)  # `use_nodes` reste nécessaire avant Blender 5.
         (render_reference if options.reference else bake)(bpy, options, plan)
         return
-    blender = find_blender(options.blender)
+    blender = find_blender(options.blender, Path(__file__), MIN_BLENDER)
     if options.dry_run:
         print(f"  Blender      {blender[0] if blender else 'absent : à installer avant de lancer le calcul'}")
         print("✓ Réglages valides. Rien n'a été calculé (--dry-run).")
